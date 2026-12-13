@@ -2,6 +2,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../services/adb/app_catalog.dart';
 import '../../services/adb/box_assistant_controller.dart';
 import '../../services/app_controller.dart';
 import '../../services/discovery_service.dart';
@@ -19,7 +20,12 @@ class _BoxAssistantScreenState extends State<BoxAssistantScreen> {
   int _subTab = 0; // 0: 遥控&输入, 1: 装应用, 2: 应用管理, 3: 截屏, 4: 时间/网络
   final TextEditingController _tvTextCtrl = TextEditingController();
   final TextEditingController _appSearchCtrl = TextEditingController();
-  bool _showSystemApps = false;
+  // App Manager filters (Canta-style)
+  int _appScope = 1; // 0: 全部, 1: 系统应用, 2: 第三方, 3: 已冻结
+  RemovalLevel? _levelFilter; // null = 全部等级
+  bool _batchMode = false;
+  final Set<String> _selectedPkgs = {};
+  String? _expandedPkg;
   List<({String fileName, bool ok, String detail})> _lastInstallResults = [];
 
   BoxAssistantController get box => widget.controller.boxAssistant;
@@ -726,16 +732,44 @@ class _BoxAssistantScreenState extends State<BoxAssistantScreen> {
     );
   }
 
-  // Feature 5: App Manager
+  // Feature 5: Canta-style App Manager (with Chinese descriptions, safety tiers & batch debloat)
   Widget _buildAppsTab(BuildContext context) {
     final query = _appSearchCtrl.text.trim().toLowerCase();
-    final filtered = box.installedApps.where((a) {
-      if (a.isSystem != _showSystemApps) return false;
-      if (query.isNotEmpty && !a.packageName.toLowerCase().contains(query)) {
-        return false;
+    final allApps = box.installedApps;
+
+    // Filter by scope first (for tier badge counts)
+    final scopedApps = allApps.where((a) {
+      switch (_appScope) {
+        case 1:
+          return a.isSystem;
+        case 2:
+          return !a.isSystem;
+        case 3:
+          return a.isDisabled;
+        case 0:
+        default:
+          return true;
+      }
+    }).toList();
+
+    int countLevel(RemovalLevel lv) =>
+        scopedApps.where((a) => a.catalog.level == lv).length;
+
+    final filtered = scopedApps.where((a) {
+      if (_levelFilter != null && a.catalog.level != _levelFilter) return false;
+      if (query.isNotEmpty) {
+        final hitPkg = a.packageName.toLowerCase().contains(query);
+        final hitName = a.catalog.displayName.toLowerCase().contains(query);
+        final hitDesc = a.catalog.description.toLowerCase().contains(query);
+        final hitCat = a.catalog.category.toLowerCase().contains(query);
+        if (!hitPkg && !hitName && !hitDesc && !hitCat) return false;
       }
       return true;
     }).toList();
+
+    final recommendedInView = scopedApps
+        .where((a) => a.catalog.level == RemovalLevel.recommended && !a.isDisabled)
+        .toList();
 
     return Card(
       child: Padding(
@@ -743,37 +777,154 @@ class _BoxAssistantScreenState extends State<BoxAssistantScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            // Scope selector + batch toggle + refresh
             Row(
               children: [
-                ChoiceChip(
-                  label: const Text('第三方应用'),
-                  selected: !_showSystemApps,
-                  onSelected: (_) => setState(() => _showSystemApps = false),
+                Expanded(
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      children: [
+                        _scopeChip('系统 (${allApps.where((e) => e.isSystem).length})', 1),
+                        const SizedBox(width: 6),
+                        _scopeChip('第三方 (${allApps.where((e) => !e.isSystem).length})', 2),
+                        const SizedBox(width: 6),
+                        _scopeChip('已冻结 (${allApps.where((e) => e.isDisabled).length})', 3),
+                        const SizedBox(width: 6),
+                        _scopeChip('全部 (${allApps.length})', 0),
+                      ],
+                    ),
+                  ),
                 ),
-                const SizedBox(width: 8),
-                ChoiceChip(
-                  label: const Text('系统应用'),
-                  selected: _showSystemApps,
-                  onSelected: (_) => setState(() => _showSystemApps = true),
+                IconButton(
+                  tooltip: _batchMode ? '退出批量模式' : '批量精简模式',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: () {
+                    setState(() {
+                      _batchMode = !_batchMode;
+                      if (!_batchMode) _selectedPkgs.clear();
+                    });
+                  },
+                  icon: Icon(
+                    _batchMode ? Icons.checklist_rtl_rounded : Icons.checklist_rounded,
+                    color: _batchMode ? Theme.of(context).colorScheme.primary : null,
+                  ),
                 ),
-                const Spacer(),
                 IconButton(
                   tooltip: '刷新应用列表',
+                  visualDensity: VisualDensity.compact,
                   onPressed: box.loadingApps ? null : box.refreshInstalledApps,
                   icon: const Icon(Icons.refresh_rounded),
                 ),
               ],
             ),
-            const SizedBox(height: 10),
+            const SizedBox(height: 8),
+            // Canta-style safety tier filter chips
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  _levelChip(null, '全部等级', null),
+                  _levelChip(
+                    RemovalLevel.recommended,
+                    '推荐 (${countLevel(RemovalLevel.recommended)})',
+                    RemovalLevel.recommended.color,
+                  ),
+                  _levelChip(
+                    RemovalLevel.advanced,
+                    '进阶 (${countLevel(RemovalLevel.advanced)})',
+                    RemovalLevel.advanced.color,
+                  ),
+                  _levelChip(
+                    RemovalLevel.expert,
+                    '谨慎 (${countLevel(RemovalLevel.expert)})',
+                    RemovalLevel.expert.color,
+                  ),
+                  _levelChip(
+                    RemovalLevel.unsafe,
+                    '不建议 (${countLevel(RemovalLevel.unsafe)})',
+                    RemovalLevel.unsafe.color,
+                  ),
+                  _levelChip(
+                    RemovalLevel.unlisted,
+                    '未收录 (${countLevel(RemovalLevel.unlisted)})',
+                    RemovalLevel.unlisted.color,
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 8),
             TextField(
               controller: _appSearchCtrl,
               onChanged: (_) => setState(() {}),
               decoration: const InputDecoration(
                 isDense: true,
                 prefixIcon: Icon(Icons.search_rounded),
-                hintText: '搜索包名（例如 youtube / netflix / local_transfer）',
+                hintText: '搜索中文名、用途说明或包名（如 广告 / 谷歌 / 语音）',
               ),
             ),
+            if (_batchMode) ...[
+              const SizedBox(height: 10),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                decoration: BoxDecoration(
+                  color: Theme.of(context)
+                      .colorScheme
+                      .primaryContainer
+                      .withValues(alpha: 0.35),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text(
+                      '已选 ${_selectedPkgs.length} 项',
+                      style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+                    ),
+                    if (recommendedInView.isNotEmpty)
+                      OutlinedButton(
+                        style: OutlinedButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                        ),
+                        onPressed: () {
+                          setState(() {
+                            for (final a in recommendedInView) {
+                              _selectedPkgs.add(a.packageName);
+                            }
+                          });
+                        },
+                        child: Text('全选推荐 (${recommendedInView.length})'),
+                      ),
+                    if (_selectedPkgs.isNotEmpty) ...[
+                      FilledButton(
+                        style: FilledButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                          padding: const EdgeInsets.symmetric(horizontal: 10),
+                        ),
+                        onPressed: () => _runBatchToggle(enable: false),
+                        child: const Text('批量冻结'),
+                      ),
+                      FilledButton.tonal(
+                        style: FilledButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                          padding: const EdgeInsets.symmetric(horizontal: 10),
+                        ),
+                        onPressed: () => _runBatchToggle(enable: true),
+                        child: const Text('批量恢复'),
+                      ),
+                      TextButton(
+                        style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
+                        onPressed: () => setState(() => _selectedPkgs.clear()),
+                        child: const Text('清空'),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ],
             const SizedBox(height: 10),
             if (box.loadingApps)
               const Padding(
@@ -783,97 +934,398 @@ class _BoxAssistantScreenState extends State<BoxAssistantScreen> {
             else if (filtered.isEmpty)
               const Padding(
                 padding: EdgeInsets.all(20),
-                child: Center(child: Text('未找到匹配的应用')),
+                child: Center(child: Text('当前筛选条件下没有应用')),
               )
             else
               ConstrainedBox(
-                constraints: const BoxConstraints(maxHeight: 420),
+                constraints: const BoxConstraints(maxHeight: 520),
                 child: ListView.separated(
                   shrinkWrap: true,
                   itemCount: filtered.length,
-                  separatorBuilder: (_, _) => const Divider(height: 1),
-                  itemBuilder: (_, idx) {
-                    final app = filtered[idx];
-                    return ListTile(
-                      dense: true,
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 4),
-                      leading: Icon(
-                        app.isSystem ? Icons.android_rounded : Icons.apps_rounded,
-                        color: app.isDisabled ? Colors.grey : null,
-                      ),
-                      title: Text(
-                        app.packageName,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          decoration: app.isDisabled
-                              ? TextDecoration.lineThrough
-                              : null,
-                        ),
-                      ),
-                      subtitle: app.isDisabled
-                          ? const Text('已冻结禁用', style: TextStyle(color: Colors.orange))
-                          : null,
-                      trailing: PopupMenuButton<String>(
-                        onSelected: (action) async {
-                          if (action == 'launch') {
-                            _snack(await box.launchApp(app.packageName));
-                          } else if (action == 'stop') {
-                            _snack(await box.forceStopApp(app.packageName));
-                          } else if (action == 'clear') {
-                            _snack(await box.clearAppData(app.packageName));
-                          } else if (action == 'toggle') {
-                            final r = await box.setAppEnabled(
-                              app.packageName,
-                              app.isDisabled,
-                            );
-                            _snack(r.message);
-                          } else if (action == 'uninstall') {
-                            final confirm = await showDialog<bool>(
-                              context: context,
-                              builder: (ctx) => AlertDialog(
-                                title: const Text('确认卸载'),
-                                content: Text('确定从电视盒卸载 ${app.packageName} 吗？'),
-                                actions: [
-                                  TextButton(
-                                    onPressed: () => Navigator.pop(ctx, false),
-                                    child: const Text('取消'),
-                                  ),
-                                  FilledButton(
-                                    onPressed: () => Navigator.pop(ctx, true),
-                                    child: const Text('卸载'),
-                                  ),
-                                ],
-                              ),
-                            );
-                            if (confirm == true) {
-                              final r = await box.uninstallApp(app.packageName);
-                              _snack(r.message);
-                            }
-                          }
-                        },
-                        itemBuilder: (_) => [
-                          const PopupMenuItem(value: 'launch', child: Text('启动应用')),
-                          const PopupMenuItem(value: 'stop', child: Text('强制停止')),
-                          const PopupMenuItem(value: 'clear', child: Text('清除数据')),
-                          PopupMenuItem(
-                            value: 'toggle',
-                            child: Text(app.isDisabled ? '恢复启用' : '冻结禁用'),
-                          ),
-                          if (!app.isSystem)
-                            const PopupMenuItem(
-                              value: 'uninstall',
-                              child: Text('卸载应用', style: TextStyle(color: Colors.red)),
-                            ),
-                        ],
-                      ),
-                    );
-                  },
+                  separatorBuilder: (_, _) => const SizedBox(height: 8),
+                  itemBuilder: (_, idx) => _buildCantaAppCard(context, filtered[idx]),
                 ),
               ),
           ],
         ),
       ),
+    );
+  }
+
+  Widget _scopeChip(String label, int scope) {
+    return ChoiceChip(
+      visualDensity: VisualDensity.compact,
+      label: Text(label, style: const TextStyle(fontSize: 12.5)),
+      selected: _appScope == scope,
+      onSelected: (_) => setState(() => _appScope = scope),
+    );
+  }
+
+  Widget _levelChip(RemovalLevel? level, String label, Color? dotColor) {
+    final selected = _levelFilter == level;
+    return Padding(
+      padding: const EdgeInsets.only(right: 6),
+      child: FilterChip(
+        visualDensity: VisualDensity.compact,
+        selected: selected,
+        avatar: dotColor != null
+            ? Container(
+                width: 10,
+                height: 10,
+                decoration: BoxDecoration(color: dotColor, shape: BoxShape.circle),
+              )
+            : null,
+        label: Text(label, style: const TextStyle(fontSize: 12)),
+        onSelected: (_) => setState(() => _levelFilter = level),
+      ),
+    );
+  }
+
+  Widget _buildCantaAppCard(BuildContext context, BoxAppEntry app) {
+    final cat = app.catalog;
+    final expanded = _expandedPkg == app.packageName;
+    final checked = _selectedPkgs.contains(app.packageName);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+
+    return Container(
+      decoration: BoxDecoration(
+        color: isDark ? const Color(0xFF131D2E) : const Color(0xFFF8FAFC),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: expanded
+              ? cat.level.color.withValues(alpha: 0.7)
+              : (isDark ? const Color(0xFF283548) : Colors.grey.shade200),
+          width: expanded ? 1.5 : 1,
+        ),
+      ),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: () {
+          if (_batchMode) {
+            setState(() {
+              if (checked) {
+                _selectedPkgs.remove(app.packageName);
+              } else {
+                _selectedPkgs.add(app.packageName);
+              }
+            });
+          } else {
+            setState(() {
+              _expandedPkg = expanded ? null : app.packageName;
+            });
+          }
+        },
+        child: Padding(
+          padding: const EdgeInsets.all(11),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (_batchMode)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 8, top: 2),
+                      child: SizedBox(
+                        width: 22,
+                        height: 22,
+                        child: Checkbox(
+                          value: checked,
+                          onChanged: (v) {
+                            setState(() {
+                              if (v == true) {
+                                _selectedPkgs.add(app.packageName);
+                              } else {
+                                _selectedPkgs.remove(app.packageName);
+                              }
+                            });
+                          },
+                        ),
+                      ),
+                    ),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 7,
+                                vertical: 2,
+                              ),
+                              decoration: BoxDecoration(
+                                color: cat.level.color.withValues(alpha: 0.16),
+                                borderRadius: BorderRadius.circular(6),
+                                border: Border.all(
+                                  color: cat.level.color.withValues(alpha: 0.5),
+                                ),
+                              ),
+                              child: Text(
+                                cat.level.shortLabel,
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                  color: cat.level.color,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: Text(
+                                cat.displayName,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 14,
+                                  decoration: app.isDisabled
+                                      ? TextDecoration.lineThrough
+                                      : null,
+                                ),
+                              ),
+                            ),
+                            if (app.isDisabled)
+                              Container(
+                                margin: const EdgeInsets.only(left: 6),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 6,
+                                  vertical: 1,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: Colors.orange.withValues(alpha: 0.18),
+                                  borderRadius: BorderRadius.circular(6),
+                                ),
+                                child: const Text(
+                                  '已冻结',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    color: Colors.orange,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                        const SizedBox(height: 3),
+                        Text(
+                          '${app.packageName} · ${cat.category}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                                fontSize: 11.5,
+                              ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          cat.description,
+                          maxLines: expanded ? 6 : 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                                fontSize: 12.5,
+                                height: 1.35,
+                              ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (!_batchMode)
+                    Icon(
+                      expanded
+                          ? Icons.keyboard_arrow_up_rounded
+                          : Icons.keyboard_arrow_down_rounded,
+                      size: 20,
+                    ),
+                ],
+              ),
+              if (expanded && !_batchMode) ...[
+                const Divider(height: 16),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  children: [
+                    FilledButton.tonalIcon(
+                      style: FilledButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                        foregroundColor: app.isDisabled
+                            ? Colors.green
+                            : (cat.level.needsDangerConfirm
+                                ? Theme.of(context).colorScheme.error
+                                : null),
+                      ),
+                      onPressed: () => _confirmAndToggleApp(app),
+                      icon: Icon(
+                        app.isDisabled
+                            ? Icons.play_circle_outline_rounded
+                            : Icons.ac_unit_rounded,
+                        size: 16,
+                      ),
+                      label: Text(app.isDisabled ? '恢复启用' : '冻结禁用'),
+                    ),
+                    if (!app.isDisabled)
+                      OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                        ),
+                        onPressed: () async => _snack(await box.launchApp(app.packageName)),
+                        icon: const Icon(Icons.open_in_new_rounded, size: 15),
+                        label: const Text('启动'),
+                      ),
+                    OutlinedButton(
+                      style: OutlinedButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                      ),
+                      onPressed: () async => _snack(await box.forceStopApp(app.packageName)),
+                      child: const Text('强停'),
+                    ),
+                    OutlinedButton(
+                      style: OutlinedButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                      ),
+                      onPressed: () async => _snack(await box.clearAppData(app.packageName)),
+                      child: const Text('清数据'),
+                    ),
+                    if (!app.isSystem)
+                      OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                          foregroundColor: Theme.of(context).colorScheme.error,
+                        ),
+                        onPressed: () => _confirmAndUninstallApp(app),
+                        icon: const Icon(Icons.delete_outline_rounded, size: 15),
+                        label: const Text('卸载'),
+                      ),
+                  ],
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _confirmAndToggleApp(BoxAppEntry app) async {
+    final willEnable = app.isDisabled;
+    if (!willEnable && app.catalog.level.needsDangerConfirm) {
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Row(
+            children: [
+              Icon(Icons.warning_rounded, color: app.catalog.level.color),
+              const SizedBox(width: 8),
+              Expanded(child: Text('${app.catalog.level.label}：高风险提示')),
+            ],
+          ),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                '${app.catalog.displayName} (${app.packageName})',
+                style: const TextStyle(fontWeight: FontWeight.w700),
+              ),
+              const SizedBox(height: 8),
+              Text(app.catalog.description),
+              const SizedBox(height: 10),
+              const Text(
+                '确定仍要冻结该系统组件吗？',
+                style: TextStyle(color: Colors.red, fontWeight: FontWeight.w600),
+              ),
+            ],
+          ),
+          actions: [
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('取消（建议）'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('仍要冻结', style: TextStyle(color: Colors.red)),
+            ),
+          ],
+        ),
+      );
+      if (ok != true) return;
+    }
+    final res = await box.setAppEnabled(app.packageName, willEnable);
+    _snack(res.message);
+  }
+
+  Future<void> _confirmAndUninstallApp(BoxAppEntry app) async {
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('确认卸载'),
+        content: Text('确定从电视盒卸载「${app.catalog.displayName}」(${app.packageName}) 吗？'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('卸载'),
+          ),
+        ],
+      ),
+    );
+    if (confirm == true) {
+      final r = await box.uninstallApp(app.packageName);
+      _snack(r.message);
+    }
+  }
+
+  Future<void> _runBatchToggle({required bool enable}) async {
+    final pkgs = _selectedPkgs.toList();
+    if (pkgs.isEmpty) return;
+
+    if (!enable) {
+      final risky = box.installedApps
+          .where((a) => pkgs.contains(a.packageName) && a.catalog.level.needsDangerConfirm)
+          .toList();
+      if (risky.isNotEmpty) {
+        final ok = await showDialog<bool>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: const Row(
+              children: [
+                Icon(Icons.warning_rounded, color: Colors.red),
+                SizedBox(width: 8),
+                Text('批量操作含高风险组件'),
+              ],
+            ),
+            content: Text(
+              '你勾选的 ${pkgs.length} 项中包含 ${risky.length} 个「谨慎/不建议」级别的系统核心组件'
+              '（如 ${risky.take(3).map((e) => e.catalog.displayName).join("、")}），'
+              '冻结可能导致系统异常！确定继续吗？',
+            ),
+            actions: [
+              FilledButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('取消'),
+              ),
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, true),
+                child: const Text('仍要批量冻结', style: TextStyle(color: Colors.red)),
+              ),
+            ],
+          ),
+        );
+        if (ok != true) return;
+      }
+    }
+
+    final r = await box.batchSetAppsEnabled(pkgs, enable);
+    if (!mounted) return;
+    setState(() {
+      _selectedPkgs.clear();
+      _batchMode = false;
+    });
+    _snack(
+      '${enable ? "批量恢复" : "批量冻结"}完成：成功 ${r.succeeded} 个'
+      '${r.failed > 0 ? "，失败 ${r.failed} 个" : ""}',
     );
   }
 

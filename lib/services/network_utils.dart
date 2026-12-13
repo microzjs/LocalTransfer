@@ -43,7 +43,7 @@ class NetworkUtils {
       );
       for (final iface in interfaces) {
         final lowerName = iface.name.toLowerCase();
-        // Skip common virtual/VPN adapters from primary ordering
+        // Skip common virtual adapters from primary ordering
         for (final addr in iface.addresses) {
           final ip = addr.address;
           if (ip.startsWith('127.') || ip.startsWith('169.254.')) continue;

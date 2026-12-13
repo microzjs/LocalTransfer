@@ -8,6 +8,7 @@ import 'package:local_transfer/models/device_info.dart';
 import 'package:local_transfer/models/transfer_models.dart';
 import 'package:local_transfer/services/adb/adb_crypto.dart';
 import 'package:local_transfer/services/adb/apk_inspector.dart';
+import 'package:local_transfer/services/adb/app_catalog.dart';
 import 'package:local_transfer/services/discovery_service.dart';
 import 'package:local_transfer/services/network_utils.dart';
 import 'package:local_transfer/services/settings_service.dart';
@@ -41,7 +42,7 @@ class _TestSettings extends SettingsService {
 
 void main() {
   test('NetworkUtils URL detection and DiscoveryService address parsing', () {
-    expect(NetworkUtils.isLikelyUrl('https://example.com/sub?token=abc'), true);
+    expect(NetworkUtils.isLikelyUrl('https://example.com/page?id=123'), true);
     expect(NetworkUtils.isLikelyUrl('普通中文备忘录内容'), false);
 
     final p1 = DiscoveryService.parseAddressInput('192.168.100.236');
@@ -194,5 +195,21 @@ void main() {
     );
     expect(res.compatible, true);
     expect(res.isSplitArchive, false);
+  });
+
+  test('AppCatalog returns accurate Canta-style tiers and overlay fallback', () {
+    final fb = AppCatalog.lookup('com.google.android.feedback', isSystem: true);
+    expect(fb.level, RemovalLevel.recommended);
+    expect(fb.displayName.isNotEmpty, true);
+
+    final sysui = AppCatalog.lookup('com.android.systemui', isSystem: true);
+    expect(sysui.level, RemovalLevel.unsafe);
+    expect(sysui.level.needsDangerConfirm, true);
+
+    final ov = AppCatalog.lookup('com.realtek.atv.axel.overlay', isSystem: true);
+    expect(ov.level, RemovalLevel.unsafe);
+
+    final cts = AppCatalog.lookup('com.android.cts.priv.ctsshim', isSystem: true);
+    expect(cts.level, RemovalLevel.recommended);
   });
 }

@@ -12,6 +12,7 @@ import '../network_utils.dart';
 import 'adb_client.dart';
 import 'adb_crypto.dart';
 import 'apk_inspector.dart';
+import 'app_catalog.dart';
 
 class SavedBoxDevice {
   final String ip;
@@ -77,11 +78,13 @@ class BoxAppEntry {
   final String packageName;
   final bool isSystem;
   final bool isDisabled;
+  final AppCatalogEntry catalog;
 
   const BoxAppEntry({
     required this.packageName,
     required this.isSystem,
     required this.isDisabled,
+    required this.catalog,
   });
 }
 
@@ -760,14 +763,21 @@ class BoxAssistantController extends ChangeNotifier {
               packageName: pkg,
               isSystem: false,
               isDisabled: disabled.contains(pkg),
+              catalog: AppCatalog.lookup(pkg, isSystem: false),
             )),
         ...sys.where((pkg) => !third.contains(pkg)).map((pkg) => BoxAppEntry(
               packageName: pkg,
               isSystem: true,
               isDisabled: disabled.contains(pkg),
+              catalog: AppCatalog.lookup(pkg, isSystem: true),
             )),
       ];
-      list.sort((a, b) => a.packageName.compareTo(b.packageName));
+      list.sort((a, b) {
+        final orderA = _levelSortOrder(a.catalog.level);
+        final orderB = _levelSortOrder(b.catalog.level);
+        if (orderA != orderB) return orderA.compareTo(orderB);
+        return a.packageName.compareTo(b.packageName);
+      });
       installedApps = list;
     } finally {
       loadingApps = false;
@@ -819,6 +829,46 @@ class BoxAssistantController extends ChangeNotifier {
       ok: ok,
       message: ok ? (enable ? '已恢复启用 $pkg' : '已禁用冻结 $pkg') : out.trim(),
     );
+  }
+
+  /// Batch freeze or restore multiple packages (Canta-style batch debloat)
+  Future<({int succeeded, int failed})> batchSetAppsEnabled(
+    List<String> packages,
+    bool enable,
+  ) async {
+    if (!isConnected || packages.isEmpty) return (succeeded: 0, failed: 0);
+    int okCount = 0;
+    int failCount = 0;
+    for (final pkg in packages) {
+      final cmd = enable ? 'pm enable "$pkg"' : 'pm disable-user --user 0 "$pkg"';
+      try {
+        final out = await _adb.runShell(cmd);
+        if (out.contains('new state')) {
+          okCount++;
+        } else {
+          failCount++;
+        }
+      } catch (_) {
+        failCount++;
+      }
+    }
+    await refreshInstalledApps();
+    return (succeeded: okCount, failed: failCount);
+  }
+
+  static int _levelSortOrder(RemovalLevel level) {
+    switch (level) {
+      case RemovalLevel.recommended:
+        return 0;
+      case RemovalLevel.advanced:
+        return 1;
+      case RemovalLevel.unlisted:
+        return 2;
+      case RemovalLevel.expert:
+        return 3;
+      case RemovalLevel.unsafe:
+        return 4;
+    }
   }
 
   /// Feature 6: One-Click NTP & Captive Portal Fix (for Google TV boxes in China)
