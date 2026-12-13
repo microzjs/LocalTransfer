@@ -12,6 +12,7 @@ class DiscoveryService {
   static const int discoveryPort = 53318;
 
   final SettingsService settings;
+  final int Function() getActivePort;
   final void Function(DeviceInfo device) onDeviceDiscovered;
   final void Function() onDevicesPruned;
 
@@ -25,6 +26,7 @@ class DiscoveryService {
 
   DiscoveryService({
     required this.settings,
+    required this.getActivePort,
     required this.onDeviceDiscovered,
     required this.onDevicesPruned,
   });
@@ -89,7 +91,7 @@ class DiscoveryService {
       'magic': 'LocalTransfer',
       'id': settings.deviceId,
       'alias': settings.alias,
-      'port': settings.port,
+      'port': getActivePort(),
       'deviceType': settings.deviceType.name,
       'deviceModel': settings.deviceModel,
       'protocolVersion': '1.0',
@@ -147,7 +149,7 @@ class DiscoveryService {
       'magic': 'LocalTransfer',
       'id': settings.deviceId,
       'alias': settings.alias,
-      'port': settings.port,
+      'port': getActivePort(),
       'deviceType': settings.deviceType.name,
       'deviceModel': settings.deviceModel,
       'protocolVersion': '1.0',

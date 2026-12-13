@@ -7,6 +7,21 @@
 
 int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
                       _In_ wchar_t *command_line, _In_ int show_command) {
+  // Single-instance guard: if already running (e.g. minimized in tray), bring it to front.
+  HANDLE single_mutex = ::CreateMutexW(nullptr, TRUE, L"Local\\LocalTransfer_SingleInstance_Mutex");
+  if (single_mutex != nullptr && ::GetLastError() == ERROR_ALREADY_EXISTS) {
+    HWND existing = ::FindWindowW(L"FLUTTER_RUNNER_WIN32_WINDOW", L"LocalTransfer - 局域网文件与文本传输");
+    if (existing == nullptr) {
+      existing = ::FindWindowW(L"FLUTTER_RUNNER_WIN32_WINDOW", L"LocalTransfer");
+    }
+    if (existing != nullptr) {
+      ::ShowWindow(existing, SW_RESTORE);
+      ::SetForegroundWindow(existing);
+    }
+    ::CloseHandle(single_mutex);
+    return EXIT_SUCCESS;
+  }
+
   // Attach to console when present (e.g., 'flutter run') or create a
   // new console when running with a debugger.
   if (!::AttachConsole(ATTACH_PARENT_PROCESS) && ::IsDebuggerPresent()) {
@@ -39,5 +54,9 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   }
 
   ::CoUninitialize();
+  if (single_mutex != nullptr) {
+    ::ReleaseMutex(single_mutex);
+    ::CloseHandle(single_mutex);
+  }
   return EXIT_SUCCESS;
 }

@@ -66,7 +66,7 @@ class _SendScreenState extends State<SendScreen> {
   }
 
   PairedBtDevice? get _selectedBtDevice {
-    final devs = widget.controller.pairedBluetoothDevices;
+    final devs = widget.controller.allBluetoothDevices;
     if (devs.isEmpty) return null;
     if (_selectedBtAddress != null) {
       final hit = devs.where((d) => d.address == _selectedBtAddress).firstOrNull;
@@ -336,14 +336,14 @@ class _SendScreenState extends State<SendScreen> {
                 children: [
                   Expanded(
                     child: Text(
-                      '已配对蓝牙设备 (${c.pairedBluetoothDevices.length})',
+                      '蓝牙设备 (${c.allBluetoothDevices.length})',
                       style: Theme.of(context).textTheme.titleSmall?.copyWith(
                             fontWeight: FontWeight.w700,
                           ),
                     ),
                   ),
                   IconButton(
-                    tooltip: '刷新蓝牙设备',
+                    tooltip: '刷新已配对设备',
                     visualDensity: VisualDensity.compact,
                     onPressed: c.enableAndRefreshBluetooth,
                     icon: const Icon(Icons.refresh_rounded),
@@ -351,56 +351,95 @@ class _SendScreenState extends State<SendScreen> {
                 ],
               ),
               Text(
-                '与盒子不在同一 Wi-Fi 时使用：先在系统蓝牙中完成配对，并在对方打开 LocalTransfer 即可直传文件与文本。',
+                '连接方法：先在接收端（如电视盒子）的「接收」页点击「开启蓝牙可被发现」，再在本机点「扫描附近蓝牙」即可找到并直传（免同 Wi-Fi）。',
                 style: Theme.of(context).textTheme.bodySmall,
               ),
               const SizedBox(height: 8),
               Wrap(
-                spacing: 8,
+                spacing: 6,
                 runSpacing: 6,
                 children: [
-                  OutlinedButton.icon(
-                    style: OutlinedButton.styleFrom(
+                  FilledButton.tonalIcon(
+                    style: FilledButton.styleFrom(
                       visualDensity: VisualDensity.compact,
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
                     ),
-                    onPressed: () => c.bluetooth.openBluetoothSettings(),
-                    icon: const Icon(Icons.bluetooth_searching_rounded, size: 16),
-                    label: const Text('系统蓝牙配对'),
+                    onPressed: c.isScanningBluetooth
+                        ? null
+                        : () async {
+                            final ok = await c.startBluetoothScan();
+                            if (context.mounted && !ok) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(
+                                  content: Text('请先开启系统蓝牙并授予附近蓝牙设备权限'),
+                                ),
+                              );
+                            }
+                          },
+                    icon: c.isScanningBluetooth
+                        ? const SizedBox(
+                            width: 14,
+                            height: 14,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.bluetooth_searching_rounded, size: 16),
+                    label: Text(
+                      c.isScanningBluetooth ? '正在扫描...' : '扫描附近蓝牙',
+                      style: const TextStyle(fontSize: 13),
+                    ),
                   ),
                   OutlinedButton.icon(
                     style: OutlinedButton.styleFrom(
                       visualDensity: VisualDensity.compact,
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
                     ),
                     onPressed: () async {
-                      final ok = await c.enableAndRefreshBluetooth();
-                      if (context.mounted && !ok) {
+                      final ok = await c.makeBluetoothDiscoverable();
+                      if (context.mounted) {
                         ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(content: Text('请先开启系统蓝牙并授予蓝牙权限')),
+                          SnackBar(
+                            content: Text(
+                              ok ? '已请求开启本机蓝牙可被发现（5分钟）' : '请先开启系统蓝牙',
+                            ),
+                          ),
                         );
                       }
                     },
-                    icon: const Icon(Icons.refresh_rounded, size: 16),
-                    label: const Text('刷新列表'),
+                    icon: const Icon(Icons.visibility_rounded, size: 16),
+                    label: const Text('允许被发现', style: TextStyle(fontSize: 13)),
+                  ),
+                  OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                    ),
+                    onPressed: () => c.bluetooth.openBluetoothSettings(),
+                    icon: const Icon(Icons.settings_bluetooth_rounded, size: 16),
+                    label: const Text('系统蓝牙', style: TextStyle(fontSize: 13)),
                   ),
                 ],
               ),
+              if (c.isScanningBluetooth) ...[
+                const SizedBox(height: 8),
+                const LinearProgressIndicator(),
+              ],
               const SizedBox(height: 10),
-              if (c.pairedBluetoothDevices.isEmpty)
+              if (c.allBluetoothDevices.isEmpty)
                 Container(
                   width: double.infinity,
-                  padding: const EdgeInsets.symmetric(vertical: 22, horizontal: 14),
+                  padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 14),
                   decoration: BoxDecoration(
                     color: cs.surfaceContainerHighest.withValues(alpha: 0.45),
                     borderRadius: BorderRadius.circular(12),
                   ),
                   child: Column(
                     children: [
-                      Icon(Icons.bluetooth_disabled_rounded, size: 32, color: cs.outline),
+                      Icon(Icons.bluetooth_searching_rounded, size: 32, color: cs.outline),
                       const SizedBox(height: 6),
-                      const Text('未读取到已配对的蓝牙设备'),
+                      const Text('暂未发现可用的蓝牙设备'),
                       const SizedBox(height: 4),
                       Text(
-                        '请点击上方「系统蓝牙配对」连接目标电视盒子，再点「刷新列表」',
+                        '请在电视盒子端打开 LocalTransfer 并点击「开启蓝牙可被发现」，然后点击上方「扫描附近蓝牙」',
                         textAlign: TextAlign.center,
                         style: Theme.of(context).textTheme.bodySmall,
                       ),
@@ -408,7 +447,7 @@ class _SendScreenState extends State<SendScreen> {
                   ),
                 )
               else
-                ...c.pairedBluetoothDevices.map((bt) {
+                ...c.allBluetoothDevices.map((bt) {
                   final isSelected = selectedBt?.address == bt.address;
                   return Padding(
                     padding: const EdgeInsets.only(bottom: 8),
@@ -418,22 +457,50 @@ class _SendScreenState extends State<SendScreen> {
                       child: Row(
                         children: [
                           Icon(
-                            Icons.bluetooth_connected_rounded,
+                            bt.bonded
+                                ? Icons.bluetooth_connected_rounded
+                                : Icons.bluetooth_rounded,
                             color: isSelected ? cs.primary : null,
                             size: 24,
                           ),
-                          const SizedBox(width: 12),
+                          const SizedBox(width: 10),
                           Expanded(
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Text(
-                                  bt.name,
-                                  style: const TextStyle(
-                                    fontWeight: FontWeight.w600,
-                                    fontSize: 14.5,
-                                  ),
-                                  overflow: TextOverflow.ellipsis,
+                                Row(
+                                  children: [
+                                    Flexible(
+                                      child: Text(
+                                        bt.name,
+                                        style: const TextStyle(
+                                          fontWeight: FontWeight.w600,
+                                          fontSize: 14.5,
+                                        ),
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 6),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 6,
+                                        vertical: 1,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: (bt.bonded ? Colors.green : Colors.blue)
+                                            .withValues(alpha: 0.14),
+                                        borderRadius: BorderRadius.circular(6),
+                                      ),
+                                      child: Text(
+                                        bt.bonded ? '已配对' : '附近发现',
+                                        style: TextStyle(
+                                          fontSize: 10.5,
+                                          color: bt.bonded ? Colors.green : Colors.blue,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
                                 ),
                                 Text(
                                   bt.address,
@@ -442,7 +509,28 @@ class _SendScreenState extends State<SendScreen> {
                               ],
                             ),
                           ),
-                          if (isSelected)
+                          if (!bt.bonded)
+                            TextButton(
+                              style: TextButton.styleFrom(
+                                visualDensity: VisualDensity.compact,
+                              ),
+                              onPressed: () async {
+                                final ok = await c.pairBluetoothDevice(bt.address);
+                                if (context.mounted) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(
+                                      content: Text(
+                                        ok
+                                            ? '已向 ${bt.name} 发起配对请求，请在两端确认（也可直接选中发送）'
+                                            : '发起配对失败，请尝试直接选中发送或打开系统蓝牙',
+                                      ),
+                                    ),
+                                  );
+                                }
+                              },
+                              child: const Text('配对'),
+                            )
+                          else if (isSelected)
                             Icon(Icons.check_circle_rounded, color: cs.primary, size: 20),
                         ],
                       ),

@@ -70,6 +70,14 @@ class MainActivity : FlutterActivity() {
                     val m = Build.MODEL ?: "Android"
                     result.success(m)
                 }
+                "getAppVersion" -> {
+                    val ver = try {
+                        packageManager.getPackageInfo(packageName, 0).versionName ?: "1.3.1"
+                    } catch (_: Exception) {
+                        "1.3.1"
+                    }
+                    result.success(ver)
+                }
                 "getDownloadDir" -> {
                     val publicDl = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
                     val appDl = getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)

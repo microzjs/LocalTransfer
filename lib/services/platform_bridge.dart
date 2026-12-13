@@ -15,7 +15,18 @@ class IncomingSharePayload {
 }
 
 class PlatformBridge {
+  static const String fallbackAppVersion = '1.3.1';
   static const MethodChannel _channel = MethodChannel('com.localtransfer/native');
+
+  static Future<String> getAppVersion() async {
+    if (Platform.isAndroid) {
+      try {
+        final v = await _channel.invokeMethod<String>('getAppVersion');
+        if (v != null && v.trim().isNotEmpty) return v.trim();
+      } catch (_) {}
+    }
+    return fallbackAppVersion;
+  }
 
   static void setShareIntentHandler(
     void Function(IncomingSharePayload payload) onShare,

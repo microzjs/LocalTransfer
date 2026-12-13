@@ -289,6 +289,98 @@ void BluetoothChannel::HandleMethodCall(
     return;
   }
 
+  if (method == "getLocalBluetoothInfo") {
+    BLUETOOTH_FIND_RADIO_PARAMS params = {sizeof(BLUETOOTH_FIND_RADIO_PARAMS)};
+    HANDLE radio = nullptr;
+    HBLUETOOTH_RADIO_FIND hFind = BluetoothFindFirstRadio(&params, &radio);
+    flutter::EncodableMap info;
+    if (hFind && radio) {
+      BLUETOOTH_RADIO_INFO rinfo = {};
+      rinfo.dwSize = sizeof(rinfo);
+      std::string name;
+      if (BluetoothGetRadioInfo(radio, &rinfo) == ERROR_SUCCESS) {
+        name = WideToUtf8(rinfo.szName);
+      }
+      bool disc = BluetoothIsDiscoverable(radio) == TRUE;
+      info[flutter::EncodableValue("enabled")] = flutter::EncodableValue(true);
+      info[flutter::EncodableValue("name")] = flutter::EncodableValue(name);
+      info[flutter::EncodableValue("discoverable")] = flutter::EncodableValue(disc);
+      CloseHandle(radio);
+      BluetoothFindRadioClose(hFind);
+    } else {
+      info[flutter::EncodableValue("enabled")] = flutter::EncodableValue(false);
+      info[flutter::EncodableValue("name")] = flutter::EncodableValue("");
+      info[flutter::EncodableValue("discoverable")] = flutter::EncodableValue(false);
+    }
+    result->Success(flutter::EncodableValue(info));
+    return;
+  }
+
+  if (method == "makeDiscoverable") {
+    BLUETOOTH_FIND_RADIO_PARAMS params = {sizeof(BLUETOOTH_FIND_RADIO_PARAMS)};
+    HANDLE radio = nullptr;
+    HBLUETOOTH_RADIO_FIND hFind = BluetoothFindFirstRadio(&params, &radio);
+    bool ok = false;
+    if (hFind && radio) {
+      BluetoothEnableIncomingConnections(radio, TRUE);
+      ok = BluetoothEnableDiscovery(radio, TRUE) == TRUE;
+      CloseHandle(radio);
+      BluetoothFindRadioClose(hFind);
+    }
+    result->Success(flutter::EncodableValue(ok));
+    return;
+  }
+
+  if (method == "startDiscovery") {
+    result->Success(flutter::EncodableValue(true));
+    std::thread([this]() {
+      BLUETOOTH_DEVICE_SEARCH_PARAMS sp = {};
+      sp.dwSize = sizeof(sp);
+      sp.fReturnAuthenticated = TRUE;
+      sp.fReturnRemembered = TRUE;
+      sp.fReturnConnected = TRUE;
+      sp.fReturnUnknown = TRUE;
+      sp.fIssueInquiry = TRUE;
+      sp.cTimeoutMultiplier = 4;  // ~5 seconds inquiry
+
+      BLUETOOTH_DEVICE_INFO info = {};
+      info.dwSize = sizeof(info);
+      HBLUETOOTH_DEVICE_FIND hFind = BluetoothFindFirstDevice(&sp, &info);
+      if (hFind) {
+        do {
+          std::string name = WideToUtf8(info.szName);
+          std::string addr = FormatBtAddr(info.Address.ullLong);
+          bool bonded = info.fAuthenticated == TRUE;
+          if (name.empty()) name = addr;
+          PostToUi([this, name, addr, bonded]() {
+            flutter::EncodableMap payload;
+            payload[flutter::EncodableValue("name")] = flutter::EncodableValue(name);
+            payload[flutter::EncodableValue("address")] = flutter::EncodableValue(addr);
+            payload[flutter::EncodableValue("bonded")] = flutter::EncodableValue(bonded);
+            channel_->InvokeMethod("onBtDeviceFound",
+                                   std::make_unique<flutter::EncodableValue>(payload));
+          });
+        } while (BluetoothFindNextDevice(hFind, &info));
+        BluetoothFindDeviceClose(hFind);
+      }
+      PostToUi([this]() {
+        channel_->InvokeMethod("onBtDiscoveryFinished", nullptr);
+      });
+    }).detach();
+    return;
+  }
+
+  if (method == "stopDiscovery") {
+    result->Success(flutter::EncodableValue(true));
+    return;
+  }
+
+  if (method == "pairDevice") {
+    ShellExecuteW(nullptr, L"open", L"ms-settings:bluetooth", nullptr, nullptr, SW_SHOWNORMAL);
+    result->Success(flutter::EncodableValue(true));
+    return;
+  }
+
   if (method == "requestPermission") {
     result->Success(flutter::EncodableValue(true));
     return;
@@ -321,6 +413,7 @@ void BluetoothChannel::HandleMethodCall(
         if (name.empty()) name = addr;
         item[flutter::EncodableValue("name")] = flutter::EncodableValue(name);
         item[flutter::EncodableValue("address")] = flutter::EncodableValue(addr);
+        item[flutter::EncodableValue("bonded")] = flutter::EncodableValue(info.fAuthenticated == TRUE);
         list.push_back(flutter::EncodableValue(item));
       } while (BluetoothFindNextDevice(hFind, &info));
       BluetoothFindDeviceClose(hFind);

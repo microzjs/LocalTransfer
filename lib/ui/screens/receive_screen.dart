@@ -235,6 +235,38 @@ class ReceiveScreen extends StatelessWidget {
                     ),
                   ],
                 ),
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                      ),
+                      onPressed: () async {
+                        final ok = await controller.makeBluetoothDiscoverable();
+                        if (context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text(
+                                ok
+                                    ? '已请求开启蓝牙可被发现（5分钟），手机/电脑现在可扫描发现本机${controller.localBluetoothName.isNotEmpty ? "（${controller.localBluetoothName}）" : ""}'
+                                    : '无法开启蓝牙可被发现，请先在系统设置中打开蓝牙',
+                              ),
+                            ),
+                          );
+                        }
+                      },
+                      icon: const Icon(Icons.bluetooth_searching_rounded, size: 16),
+                      label: Text(
+                        controller.localBluetoothDiscoverable
+                            ? '蓝牙可被发现中${controller.localBluetoothName.isNotEmpty ? " (${controller.localBluetoothName})" : ""}'
+                            : '开启蓝牙可被发现（5分钟）',
+                      ),
+                    ),
+                  ],
+                ),
               ],
             ),
           ),

@@ -26,7 +26,32 @@ class AppController extends ChangeNotifier {
   late final TransferClient client;
 
   List<PairedBtDevice> pairedBluetoothDevices = [];
+  final Map<String, PairedBtDevice> _discoveredBtByAddr = {};
   bool bluetoothListening = false;
+  bool isScanningBluetooth = false;
+  String localBluetoothName = '';
+  bool localBluetoothDiscoverable = false;
+  String appVersion = PlatformBridge.fallbackAppVersion;
+
+  /// Combined list: paired devices first, then newly discovered nearby devices
+  List<PairedBtDevice> get allBluetoothDevices {
+    final map = <String, PairedBtDevice>{};
+    for (final d in pairedBluetoothDevices) {
+      map[d.address.toUpperCase()] = d;
+    }
+    for (final d in _discoveredBtByAddr.values) {
+      final key = d.address.toUpperCase();
+      if (!map.containsKey(key)) {
+        map[key] = d;
+      }
+    }
+    final list = map.values.toList();
+    list.sort((a, b) {
+      if (a.bonded != b.bonded) return a.bonded ? -1 : 1;
+      return a.name.toLowerCase().compareTo(b.name.toLowerCase());
+    });
+    return list;
+  }
 
   List<LanInterface> localInterfaces = [];
   String? selectedLocalIp;
@@ -71,11 +96,13 @@ class AppController extends ChangeNotifier {
 
   Future<void> init({List<String> initialCliPaths = const []}) async {
     await settings.init();
+    appVersion = await PlatformBridge.getAppVersion();
     await boxAssistant.init();
     await refreshLocalInterfaces();
 
     discovery = DiscoveryService(
       settings: settings,
+      getActivePort: () => server.activePort,
       onDeviceDiscovered: _handleDeviceDiscovered,
       onDevicesPruned: _pruneStaleDevices,
     );
@@ -518,12 +545,28 @@ class AppController extends ChangeNotifier {
           });
         }
       },
+      onDeviceFound: (device) {
+        _discoveredBtByAddr[device.address.toUpperCase()] = device;
+        notifyListeners();
+      },
+      onDiscoveryFinished: () {
+        isScanningBluetooth = false;
+        notifyListeners();
+      },
+      onBondStateChanged: (device) async {
+        _discoveredBtByAddr[device.address.toUpperCase()] = device;
+        pairedBluetoothDevices = await bluetooth.getPairedDevices();
+        notifyListeners();
+      },
     );
 
     final avail = await bluetooth.isAvailable();
     if (avail) {
       bluetoothListening = await bluetooth.startServer(settings.saveDir);
       pairedBluetoothDevices = await bluetooth.getPairedDevices();
+      final info = await bluetooth.getLocalBluetoothInfo();
+      localBluetoothName = info.name;
+      localBluetoothDiscoverable = info.discoverable;
       notifyListeners();
     }
   }
@@ -535,8 +578,42 @@ class AppController extends ChangeNotifier {
     if (!avail) return false;
     bluetoothListening = await bluetooth.startServer(settings.saveDir);
     pairedBluetoothDevices = await bluetooth.getPairedDevices();
+    final info = await bluetooth.getLocalBluetoothInfo();
+    localBluetoothName = info.name;
+    localBluetoothDiscoverable = info.discoverable;
     notifyListeners();
     return true;
+  }
+
+  Future<bool> startBluetoothScan() async {
+    final ok = await enableAndRefreshBluetooth();
+    if (!ok) return false;
+    _discoveredBtByAddr.clear();
+    isScanningBluetooth = true;
+    notifyListeners();
+    final started = await bluetooth.startDiscovery();
+    if (!started) {
+      isScanningBluetooth = false;
+      notifyListeners();
+    }
+    return started;
+  }
+
+  Future<bool> makeBluetoothDiscoverable({int durationSeconds = 300}) async {
+    final ok = await enableAndRefreshBluetooth();
+    if (!ok) return false;
+    final res = await bluetooth.makeDiscoverable(durationSeconds: durationSeconds);
+    Future.delayed(const Duration(seconds: 2), () async {
+      final info = await bluetooth.getLocalBluetoothInfo();
+      localBluetoothName = info.name;
+      localBluetoothDiscoverable = info.discoverable;
+      notifyListeners();
+    });
+    return res;
+  }
+
+  Future<bool> pairBluetoothDevice(String address) async {
+    return bluetooth.pairDevice(address);
   }
 
   Future<({bool ok, String message})> sendTextViaBluetooth(

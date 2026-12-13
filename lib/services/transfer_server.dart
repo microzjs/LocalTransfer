@@ -65,11 +65,32 @@ class TransferServer {
     await Directory(settings.saveDir).create(recursive: true);
     _cleanupStalePartFiles();
 
-    _server = await HttpServer.bind(
-      InternetAddress.anyIPv4,
-      settings.port,
-      shared: true,
-    );
+    // Try configured port first; if occupied (e.g. Windows port reservation), fall back cleanly.
+    final preferred = settings.port;
+    HttpServer? bound;
+    Object? lastErr;
+    final candidates = preferred == 0
+        ? [0]
+        : [for (int p = preferred; p < preferred + 10 && p <= 65535; p++) p, 0];
+
+    for (final candidate in candidates) {
+      try {
+        bound = await HttpServer.bind(
+          InternetAddress.anyIPv4,
+          candidate,
+          shared: false,
+        );
+        break;
+      } catch (e) {
+        lastErr = e;
+      }
+    }
+
+    if (bound == null) {
+      throw lastErr ?? Exception('无法绑定局域网端口');
+    }
+
+    _server = bound;
     _boundPort = _server!.port;
     _server!.listen(_handleRequest, onError: (_) {});
   }

@@ -272,7 +272,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             const SizedBox(height: 16),
             Center(
               child: Text(
-                'LocalTransfer v1.0.0 · 纯局域网传输，零云端依赖',
+                'LocalTransfer v${c.appVersion} · 本地局域网与蓝牙直传',
                 style: Theme.of(context).textTheme.bodySmall,
               ),
             ),

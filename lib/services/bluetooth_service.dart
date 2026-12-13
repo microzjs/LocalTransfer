@@ -7,8 +7,33 @@ import 'package:flutter/services.dart';
 class PairedBtDevice {
   final String name;
   final String address;
+  final bool bonded;
 
-  const PairedBtDevice({required this.name, required this.address});
+  const PairedBtDevice({
+    required this.name,
+    required this.address,
+    this.bonded = true,
+  });
+
+  PairedBtDevice copyWith({String? name, String? address, bool? bonded}) {
+    return PairedBtDevice(
+      name: name ?? this.name,
+      address: address ?? this.address,
+      bonded: bonded ?? this.bonded,
+    );
+  }
+}
+
+class LocalBluetoothInfo {
+  final bool enabled;
+  final String name;
+  final bool discoverable;
+
+  const LocalBluetoothInfo({
+    required this.enabled,
+    required this.name,
+    required this.discoverable,
+  });
 }
 
 class BluetoothTransferService {
@@ -26,8 +51,15 @@ class BluetoothTransferService {
       int sent,
       int total,
     ) onProgress,
+    required void Function(PairedBtDevice device) onDeviceFound,
+    required void Function() onDiscoveryFinished,
+    required void Function(PairedBtDevice device) onBondStateChanged,
   }) {
     _channel.setMethodCallHandler((call) async {
+      if (call.method == 'onBtDiscoveryFinished') {
+        onDiscoveryFinished();
+        return;
+      }
       if (call.arguments is! Map) return;
       final map = Map<String, dynamic>.from(call.arguments as Map);
       switch (call.method) {
@@ -52,6 +84,26 @@ class BluetoothTransferService {
             (map['total'] as num?)?.toInt() ?? 0,
           );
           break;
+        case 'onBtDeviceFound':
+          final addr = (map['address'] ?? '').toString();
+          if (addr.isNotEmpty) {
+            onDeviceFound(PairedBtDevice(
+              name: (map['name'] ?? addr).toString(),
+              address: addr,
+              bonded: (map['bonded'] as bool?) ?? false,
+            ));
+          }
+          break;
+        case 'onBtBondStateChanged':
+          final addr = (map['address'] ?? '').toString();
+          if (addr.isNotEmpty) {
+            onBondStateChanged(PairedBtDevice(
+              name: (map['name'] ?? addr).toString(),
+              address: addr,
+              bonded: (map['bonded'] as bool?) ?? false,
+            ));
+          }
+          break;
       }
     });
   }
@@ -64,9 +116,63 @@ class BluetoothTransferService {
     }
   }
 
+  Future<LocalBluetoothInfo> getLocalBluetoothInfo() async {
+    try {
+      final raw = await _channel.invokeMethod<Map<dynamic, dynamic>>(
+        'getLocalBluetoothInfo',
+      );
+      if (raw != null) {
+        return LocalBluetoothInfo(
+          enabled: (raw['enabled'] as bool?) ?? false,
+          name: (raw['name'] ?? '').toString(),
+          discoverable: (raw['discoverable'] as bool?) ?? false,
+        );
+      }
+    } catch (_) {}
+    return const LocalBluetoothInfo(enabled: false, name: '', discoverable: false);
+  }
+
   Future<bool> requestPermission() async {
     try {
       return await _channel.invokeMethod<bool>('requestPermission') ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<bool> makeDiscoverable({int durationSeconds = 300}) async {
+    try {
+      return await _channel.invokeMethod<bool>(
+            'makeDiscoverable',
+            {'duration': durationSeconds},
+          ) ??
+          false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<bool> startDiscovery() async {
+    try {
+      return await _channel.invokeMethod<bool>('startDiscovery') ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<void> stopDiscovery() async {
+    try {
+      await _channel.invokeMethod('stopDiscovery');
+    } catch (_) {}
+  }
+
+  Future<bool> pairDevice(String address) async {
+    try {
+      return await _channel.invokeMethod<bool>(
+            'pairDevice',
+            {'address': address},
+          ) ??
+          false;
     } catch (_) {
       return false;
     }
@@ -87,6 +193,7 @@ class BluetoothTransferService {
           .map((m) => PairedBtDevice(
                 name: (m['name'] ?? '').toString(),
                 address: (m['address'] ?? '').toString(),
+                bonded: (m['bonded'] as bool?) ?? true,
               ))
           .where((d) => d.address.isNotEmpty)
           .toList();
