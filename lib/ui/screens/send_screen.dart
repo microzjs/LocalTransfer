@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import '../../models/device_info.dart';
 import '../../models/transfer_models.dart';
 import '../../services/app_controller.dart';
+import '../../services/bluetooth_service.dart';
 import '../../services/network_utils.dart';
 import '../widgets/active_transfer_banner.dart';
 import '../widgets/qr_scanner_page.dart';
@@ -23,6 +24,8 @@ class SendScreen extends StatefulWidget {
 
 class _SendScreenState extends State<SendScreen> {
   String? _selectedDeviceId;
+  String? _selectedBtAddress;
+  int _channelMode = 0; // 0: 局域网 Wi-Fi, 1: 蓝牙直传（跨网可用）
   int _composeMode = 0; // 0: 文件/文件夹, 1: 文本/链接
   final TextEditingController _textController = TextEditingController();
   bool _sending = false;
@@ -62,6 +65,16 @@ class _SendScreenState extends State<SendScreen> {
     return devs.first;
   }
 
+  PairedBtDevice? get _selectedBtDevice {
+    final devs = widget.controller.pairedBluetoothDevices;
+    if (devs.isEmpty) return null;
+    if (_selectedBtAddress != null) {
+      final hit = devs.where((d) => d.address == _selectedBtAddress).firstOrNull;
+      if (hit != null) return hit;
+    }
+    return devs.first;
+  }
+
   Future<void> _pickFiles() async {
     final result = await FilePicker.platform.pickFiles(allowMultiple: true);
     if (result == null) return;
@@ -93,7 +106,7 @@ class _SendScreenState extends State<SendScreen> {
               controller: ipCtrl,
               autofocus: true,
               decoration: const InputDecoration(
-                hintText: '例如 192.168.100.236',
+                hintText: '例如 192.168.1.100',
                 prefixIcon: Icon(Icons.lan_outlined),
               ),
               onSubmitted: (v) => Navigator.pop(ctx, v),
@@ -141,6 +154,51 @@ class _SendScreenState extends State<SendScreen> {
   }
 
   Future<void> _doSend() async {
+    if (_channelMode == 1) {
+      final btTarget = _selectedBtDevice;
+      if (btTarget == null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('请先在系统蓝牙中与电视盒子配对，然后刷新蓝牙列表')),
+        );
+        return;
+      }
+      setState(() => _sending = true);
+      try {
+        if (_composeMode == 0) {
+          if (widget.controller.pendingFiles.isEmpty) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(content: Text('请先选择要发送的文件')),
+            );
+            return;
+          }
+          final res = await widget.controller.sendQueuedFilesViaBluetooth(btTarget);
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(content: Text(res.message)),
+            );
+          }
+        } else {
+          final text = _textController.text.trim();
+          if (text.isEmpty) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(content: Text('请输入要发送的文字或链接地址')),
+            );
+            return;
+          }
+          final res = await widget.controller.sendTextViaBluetooth(btTarget, text);
+          if (mounted) {
+            if (res.ok) _textController.clear();
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(content: Text(res.message)),
+            );
+          }
+        }
+      } finally {
+        if (mounted) setState(() => _sending = false);
+      }
+      return;
+    }
+
     final target = _selectedDevice;
     if (target == null) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -224,6 +282,7 @@ class _SendScreenState extends State<SendScreen> {
     final c = widget.controller;
     final cs = Theme.of(context).colorScheme;
     final selected = _selectedDevice;
+    final selectedBt = _selectedBtDevice;
     final canScanCamera = Platform.isAndroid && !c.settings.isTvMode;
 
     return Card(
@@ -232,6 +291,165 @@ class _SendScreenState extends State<SendScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            // Switch between LAN Wi-Fi and Bluetooth Direct (works across different Wi-Fi)
+            Row(
+              children: [
+                Expanded(
+                  child: TvFocusableCard(
+                    selected: _channelMode == 0,
+                    padding: const EdgeInsets.symmetric(vertical: 8),
+                    onTap: () => setState(() => _channelMode = 0),
+                    child: const Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(Icons.wifi_rounded, size: 17),
+                        SizedBox(width: 6),
+                        Text('局域网', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5)),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: TvFocusableCard(
+                    selected: _channelMode == 1,
+                    padding: const EdgeInsets.symmetric(vertical: 8),
+                    onTap: () async {
+                      setState(() => _channelMode = 1);
+                      await c.enableAndRefreshBluetooth();
+                    },
+                    child: const Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(Icons.bluetooth_rounded, size: 17),
+                        SizedBox(width: 6),
+                        Text('蓝牙直传', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5)),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            if (_channelMode == 1) ...[
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      '已配对蓝牙设备 (${c.pairedBluetoothDevices.length})',
+                      style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                            fontWeight: FontWeight.w700,
+                          ),
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: '刷新蓝牙设备',
+                    visualDensity: VisualDensity.compact,
+                    onPressed: c.enableAndRefreshBluetooth,
+                    icon: const Icon(Icons.refresh_rounded),
+                  ),
+                ],
+              ),
+              Text(
+                '与盒子不在同一 Wi-Fi 时使用：先在系统蓝牙中完成配对，并在对方打开 LocalTransfer 即可直传文件与文本。',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                children: [
+                  OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                    ),
+                    onPressed: () => c.bluetooth.openBluetoothSettings(),
+                    icon: const Icon(Icons.bluetooth_searching_rounded, size: 16),
+                    label: const Text('系统蓝牙配对'),
+                  ),
+                  OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                    ),
+                    onPressed: () async {
+                      final ok = await c.enableAndRefreshBluetooth();
+                      if (context.mounted && !ok) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(content: Text('请先开启系统蓝牙并授予蓝牙权限')),
+                        );
+                      }
+                    },
+                    icon: const Icon(Icons.refresh_rounded, size: 16),
+                    label: const Text('刷新列表'),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              if (c.pairedBluetoothDevices.isEmpty)
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(vertical: 22, horizontal: 14),
+                  decoration: BoxDecoration(
+                    color: cs.surfaceContainerHighest.withValues(alpha: 0.45),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Column(
+                    children: [
+                      Icon(Icons.bluetooth_disabled_rounded, size: 32, color: cs.outline),
+                      const SizedBox(height: 6),
+                      const Text('未读取到已配对的蓝牙设备'),
+                      const SizedBox(height: 4),
+                      Text(
+                        '请点击上方「系统蓝牙配对」连接目标电视盒子，再点「刷新列表」',
+                        textAlign: TextAlign.center,
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    ],
+                  ),
+                )
+              else
+                ...c.pairedBluetoothDevices.map((bt) {
+                  final isSelected = selectedBt?.address == bt.address;
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: TvFocusableCard(
+                      selected: isSelected,
+                      onTap: () => setState(() => _selectedBtAddress = bt.address),
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.bluetooth_connected_rounded,
+                            color: isSelected ? cs.primary : null,
+                            size: 24,
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  bt.name,
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w600,
+                                    fontSize: 14.5,
+                                  ),
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                                Text(
+                                  bt.address,
+                                  style: Theme.of(context).textTheme.bodySmall,
+                                ),
+                              ],
+                            ),
+                          ),
+                          if (isSelected)
+                            Icon(Icons.check_circle_rounded, color: cs.primary, size: 20),
+                        ],
+                      ),
+                    ),
+                  );
+                }),
+            ] else ...[
             Row(
               children: [
                 Expanded(
@@ -402,6 +620,7 @@ class _SendScreenState extends State<SendScreen> {
                   ),
                 );
               }),
+            ],
           ],
         ),
       ),
@@ -412,6 +631,9 @@ class _SendScreenState extends State<SendScreen> {
     final c = widget.controller;
     final cs = Theme.of(context).colorScheme;
     final selected = _selectedDevice;
+    final selectedBt = _selectedBtDevice;
+    final isBt = _channelMode == 1;
+    final targetName = isBt ? selectedBt?.name : selected?.alias;
     final isUrl = NetworkUtils.isLikelyUrl(_textController.text);
 
     return Card(
@@ -612,11 +834,11 @@ class _SendScreenState extends State<SendScreen> {
                     )
                   : const Icon(Icons.send_rounded),
               label: Text(
-                selected == null
-                    ? '请先选择目标设备'
+                targetName == null
+                    ? (isBt ? '请先选择蓝牙目标设备' : '请先选择目标设备')
                     : (_composeMode == 0
-                        ? '发送文件到 ${selected.alias}'
-                        : '发送文本 / 链接到 ${selected.alias}'),
+                        ? '${isBt ? "蓝牙发送文件到" : "发送文件到"} $targetName'
+                        : '${isBt ? "蓝牙发送文本/链接到" : "发送文本 / 链接到"} $targetName'),
                 style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
               ),
             ),

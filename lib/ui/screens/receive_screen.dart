@@ -120,12 +120,14 @@ class ReceiveScreen extends StatelessWidget {
                               _chip(
                                 context,
                                 controller.server.isRunning
-                                    ? '在线监听中'
+                                    ? '局域网在线'
                                     : '服务未启动',
                                 controller.server.isRunning
                                     ? Colors.green
                                     : cs.error,
                               ),
+                              if (controller.bluetoothListening)
+                                _chip(context, '蓝牙接收就绪', Colors.blue),
                             ],
                           ),
                         ],

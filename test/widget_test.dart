@@ -45,18 +45,18 @@ void main() {
     expect(NetworkUtils.isLikelyUrl('https://example.com/page?id=123'), true);
     expect(NetworkUtils.isLikelyUrl('普通中文备忘录内容'), false);
 
-    final p1 = DiscoveryService.parseAddressInput('192.168.100.236');
-    expect(p1?.ip, '192.168.100.236');
+    final p1 = DiscoveryService.parseAddressInput('192.168.1.100');
+    expect(p1?.ip, '192.168.1.100');
     expect(p1?.port, 53318);
 
     final p2 = DiscoveryService.parseAddressInput(
-      'localtransfer://connect?ip=192.168.100.236&port=54000&name=TV',
+      'localtransfer://connect?ip=192.168.1.100&port=54000&name=TV',
     );
-    expect(p2?.ip, '192.168.100.236');
+    expect(p2?.ip, '192.168.1.100');
     expect(p2?.port, 54000);
 
-    final p3 = DiscoveryService.parseAddressInput('http://192.168.100.236:53318/web');
-    expect(p3?.ip, '192.168.100.236');
+    final p3 = DiscoveryService.parseAddressInput('http://192.168.1.100:53318/web');
+    expect(p3?.ip, '192.168.1.100');
     expect(p3?.port, 53318);
   });
 
@@ -197,8 +197,8 @@ void main() {
     expect(res.isSplitArchive, false);
   });
 
-  test('AppCatalog returns accurate Canta-style tiers and overlay fallback', () {
-    final fb = AppCatalog.lookup('com.google.android.feedback', isSystem: true);
+  test('AppCatalog returns accurate safety tiers and overlay fallback', () {
+    final fb = AppCatalog.lookup('com.android.tv.feedbackconsent', isSystem: true);
     expect(fb.level, RemovalLevel.recommended);
     expect(fb.displayName.isNotEmpty, true);
 

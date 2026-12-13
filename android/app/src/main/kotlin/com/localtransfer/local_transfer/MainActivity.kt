@@ -21,7 +21,9 @@ import java.io.FileOutputStream
 
 class MainActivity : FlutterActivity() {
     private val channelName = "com.localtransfer/native"
+    private val btChannelName = "com.localtransfer/bluetooth"
     private var methodChannel: MethodChannel? = null
+    private var btManager: BluetoothTransferManager? = null
     private var multicastLock: WifiManager.MulticastLock? = null
     private var initialSharePayload: Map<String, Any?>? = null
 
@@ -45,6 +47,12 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        val btChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, btChannelName)
+        btManager = BluetoothTransferManager(this, btChannel)
+        btChannel.setMethodCallHandler { call, result ->
+            btManager?.handleMethodCall(call, result)
+        }
+
         methodChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName)
         methodChannel?.setMethodCallHandler { call, result ->
             when (call.method) {
@@ -119,7 +127,17 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        btManager?.onRequestPermissionsResult(requestCode, grantResults)
+    }
+
     override fun onDestroy() {
+        btManager?.stopServer()
         try {
             if (multicastLock?.isHeld == true) {
                 multicastLock?.release()

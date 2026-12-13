@@ -9,6 +9,7 @@ import 'package:uuid/uuid.dart';
 import '../models/device_info.dart';
 import '../models/transfer_models.dart';
 import 'adb/box_assistant_controller.dart';
+import 'bluetooth_service.dart';
 import 'discovery_service.dart';
 import 'network_utils.dart';
 import 'platform_bridge.dart';
@@ -19,9 +20,13 @@ import 'transfer_server.dart';
 class AppController extends ChangeNotifier {
   final SettingsService settings = SettingsService();
   final BoxAssistantController boxAssistant = BoxAssistantController();
+  final BluetoothTransferService bluetooth = BluetoothTransferService();
   late final DiscoveryService discovery;
   late final TransferServer server;
   late final TransferClient client;
+
+  List<PairedBtDevice> pairedBluetoothDevices = [];
+  bool bluetoothListening = false;
 
   List<LanInterface> localInterfaces = [];
   String? selectedLocalIp;
@@ -91,6 +96,7 @@ class AppController extends ChangeNotifier {
     );
 
     await _startServices();
+    await _initBluetooth();
 
     // Handle initial Windows CLI args (e.g. Right-click -> Send To LocalTransfer)
     if (initialCliPaths.isNotEmpty) {
@@ -126,6 +132,7 @@ class AppController extends ChangeNotifier {
     await server.stop();
     await discovery.stop();
     await _startServices();
+    await _initBluetooth();
   }
 
   Future<void> refreshLocalInterfaces() async {
@@ -208,7 +215,7 @@ class AppController extends ChangeNotifier {
       defaultPort: settings.port,
     );
     if (parsed == null) {
-      return (device: null, error: '地址格式不正确，请输入如 192.168.100.236');
+      return (device: null, error: '地址格式不正确，请输入如 192.168.1.100');
     }
     final dev = await discovery.probeHost(
       parsed.ip,
@@ -461,10 +468,119 @@ class AppController extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<void> _initBluetooth() async {
+    bluetooth.setCallbacks(
+      onTextReceived: (senderName, text) {
+        _handleReceiveCompleted(ReceivedNotice(
+          id: const Uuid().v4(),
+          senderName: '$senderName (蓝牙)',
+          isText: true,
+          textContent: text,
+          autoCopied: settings.autoCopyText,
+        ));
+      },
+      onFileReceived: (senderName, savedPath, fileName) {
+        _activeTransfers.remove('bt_receive');
+        _handleReceiveCompleted(ReceivedNotice(
+          id: const Uuid().v4(),
+          senderName: '$senderName (蓝牙)',
+          isText: false,
+          savedPaths: [savedPath],
+          saveDir: settings.saveDir,
+        ));
+      },
+      onProgress: (direction, fileName, sent, total) {
+        final key = direction == 'send' ? 'bt_send' : 'bt_receive';
+        final existing = _activeTransfers[key];
+        final transfer = existing ??
+            ActiveTransfer(
+              sessionId: key,
+              direction: direction == 'send'
+                  ? TransferDirection.send
+                  : TransferDirection.receive,
+              peerName: '蓝牙设备',
+              peerIp: 'Bluetooth',
+              totalFiles: 1,
+              currentFileName: fileName,
+              totalBytes: total,
+              startedAt: DateTime.now(),
+              status: TransferStatus.transferring,
+            );
+        transfer.currentFileName = fileName;
+        transfer.transferredBytes = sent;
+        transfer.status =
+            sent >= total ? TransferStatus.completed : TransferStatus.transferring;
+        _activeTransfers[key] = transfer;
+        notifyListeners();
+        if (sent >= total) {
+          Future.delayed(const Duration(seconds: 2), () {
+            if (_activeTransfers.remove(key) != null) notifyListeners();
+          });
+        }
+      },
+    );
+
+    final avail = await bluetooth.isAvailable();
+    if (avail) {
+      bluetoothListening = await bluetooth.startServer(settings.saveDir);
+      pairedBluetoothDevices = await bluetooth.getPairedDevices();
+      notifyListeners();
+    }
+  }
+
+  Future<bool> enableAndRefreshBluetooth() async {
+    final granted = await bluetooth.requestPermission();
+    if (!granted) return false;
+    final avail = await bluetooth.isAvailable();
+    if (!avail) return false;
+    bluetoothListening = await bluetooth.startServer(settings.saveDir);
+    pairedBluetoothDevices = await bluetooth.getPairedDevices();
+    notifyListeners();
+    return true;
+  }
+
+  Future<({bool ok, String message})> sendTextViaBluetooth(
+    PairedBtDevice device,
+    String text,
+  ) async {
+    return bluetooth.sendText(
+      address: device.address,
+      senderName: settings.alias,
+      text: text,
+    );
+  }
+
+  Future<({bool ok, String message})> sendQueuedFilesViaBluetooth(
+    PairedBtDevice device,
+  ) async {
+    final snapshot = List<PendingSendItem>.from(pendingFiles);
+    if (snapshot.isEmpty) return (ok: false, message: '请先选择待发送文件');
+    int okCount = 0;
+    String lastMsg = '';
+    for (final item in snapshot) {
+      final res = await bluetooth.sendFile(
+        address: device.address,
+        senderName: settings.alias,
+        filePath: item.localPath,
+        fileName: item.fileName,
+      );
+      lastMsg = res.message;
+      if (res.ok) {
+        okCount++;
+      } else {
+        return (ok: false, message: '${item.fileName}: $lastMsg');
+      }
+    }
+    pendingFiles.clear();
+    notifyListeners();
+    return (ok: true, message: '已通过蓝牙发送 $okCount 个文件至 ${device.name}');
+  }
+
   @override
   void dispose() {
     discovery.stop();
     server.stop();
+    bluetooth.stopServer();
     boxAssistant.dispose();
     super.dispose();
   }

@@ -831,7 +831,7 @@ class BoxAssistantController extends ChangeNotifier {
     );
   }
 
-  /// Batch freeze or restore multiple packages (Canta-style batch debloat)
+  /// Batch freeze or restore multiple packages
   Future<({int succeeded, int failed})> batchSetAppsEnabled(
     List<String> packages,
     bool enable,
@@ -871,7 +871,7 @@ class BoxAssistantController extends ChangeNotifier {
     }
   }
 
-  /// Feature 6: One-Click NTP & Captive Portal Fix (for Google TV boxes in China)
+  /// Feature 6: One-Click NTP & Captive Portal Fix (for Android TV boxes)
   Future<void> refreshNetworkFixStatus() async {
     if (!isConnected) return;
     loadingNetworkFix = true;

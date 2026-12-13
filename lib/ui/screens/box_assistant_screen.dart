@@ -20,7 +20,7 @@ class _BoxAssistantScreenState extends State<BoxAssistantScreen> {
   int _subTab = 0; // 0: 遥控&输入, 1: 装应用, 2: 应用管理, 3: 截屏, 4: 时间/网络
   final TextEditingController _tvTextCtrl = TextEditingController();
   final TextEditingController _appSearchCtrl = TextEditingController();
-  // App Manager filters (Canta-style)
+  // App Manager filters
   int _appScope = 1; // 0: 全部, 1: 系统应用, 2: 第三方, 3: 已冻结
   RemovalLevel? _levelFilter; // null = 全部等级
   bool _batchMode = false;
@@ -71,7 +71,7 @@ class _BoxAssistantScreenState extends State<BoxAssistantScreen> {
               controller: ctrl,
               autofocus: true,
               decoration: const InputDecoration(
-                hintText: '例如 192.168.100.236',
+                hintText: '例如 192.168.1.100',
                 prefixIcon: Icon(Icons.tv_rounded),
               ),
               onSubmitted: (v) => Navigator.pop(ctx, v),
@@ -95,7 +95,7 @@ class _BoxAssistantScreenState extends State<BoxAssistantScreen> {
 
     final parsed = DiscoveryService.parseAddressInput(raw, defaultPort: 5555);
     if (parsed == null) {
-      _snack('IP 格式不正确，请输入如 192.168.100.236');
+      _snack('IP 格式不正确，请输入如 192.168.1.100');
       return;
     }
     final res = await box.connect(parsed.ip, port: parsed.port);
@@ -376,7 +376,7 @@ class _BoxAssistantScreenState extends State<BoxAssistantScreen> {
             const SizedBox(height: 12),
             if (box.savedBoxes.isEmpty)
               Text(
-                '暂无已保存的盒子，请点击「扫描局域网盒子」或「手动 IP 连接」（如 192.168.100.236）。',
+                '暂无已保存的盒子，请点击「扫描局域网盒子」或「手动 IP 连接」（如 192.168.1.100）。',
                 style: Theme.of(context).textTheme.bodySmall,
               )
             else
@@ -732,7 +732,7 @@ class _BoxAssistantScreenState extends State<BoxAssistantScreen> {
     );
   }
 
-  // Feature 5: Canta-style App Manager (with Chinese descriptions, safety tiers & batch debloat)
+  // Feature 5: App Manager (with Chinese descriptions, safety tiers & batch freeze)
   Widget _buildAppsTab(BuildContext context) {
     final query = _appSearchCtrl.text.trim().toLowerCase();
     final allApps = box.installedApps;
@@ -819,7 +819,7 @@ class _BoxAssistantScreenState extends State<BoxAssistantScreen> {
               ],
             ),
             const SizedBox(height: 8),
-            // Canta-style safety tier filter chips
+            // Safety tier filter chips
             SingleChildScrollView(
               scrollDirection: Axis.horizontal,
               child: Row(
@@ -860,7 +860,7 @@ class _BoxAssistantScreenState extends State<BoxAssistantScreen> {
               decoration: const InputDecoration(
                 isDense: true,
                 prefixIcon: Icon(Icons.search_rounded),
-                hintText: '搜索中文名、用途说明或包名（如 广告 / 谷歌 / 语音）',
+                hintText: '搜索中文名、用途说明或包名（如 广告 / 语音 / 屏保）',
               ),
             ),
             if (_batchMode) ...[
@@ -943,7 +943,7 @@ class _BoxAssistantScreenState extends State<BoxAssistantScreen> {
                   shrinkWrap: true,
                   itemCount: filtered.length,
                   separatorBuilder: (_, _) => const SizedBox(height: 8),
-                  itemBuilder: (_, idx) => _buildCantaAppCard(context, filtered[idx]),
+                  itemBuilder: (_, idx) => _buildAppCard(context, filtered[idx]),
                 ),
               ),
           ],
@@ -981,7 +981,7 @@ class _BoxAssistantScreenState extends State<BoxAssistantScreen> {
     );
   }
 
-  Widget _buildCantaAppCard(BuildContext context, BoxAppEntry app) {
+  Widget _buildAppCard(BuildContext context, BoxAppEntry app) {
     final cat = app.catalog;
     final expanded = _expandedPkg == app.packageName;
     final checked = _selectedPkgs.contains(app.packageName);
@@ -1417,7 +1417,7 @@ class _BoxAssistantScreenState extends State<BoxAssistantScreen> {
               ],
             ),
             Text(
-              '修复 Google TV / 外贸盒子在国内无法自动对时、Wi-Fi 显示感叹号或提示“网络连接受限”的问题。',
+              '修复部分 Android TV 电视盒子无法自动对时、Wi-Fi 显示感叹号或提示“网络连接受限”的问题。',
               style: Theme.of(context).textTheme.bodySmall,
             ),
             const SizedBox(height: 12),
