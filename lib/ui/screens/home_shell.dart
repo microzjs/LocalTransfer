@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import '../../services/app_controller.dart';
 import '../widgets/incoming_dialogs.dart';
 import '../widgets/tv_focusable.dart';
+import 'box_assistant_screen.dart';
 import 'receive_screen.dart';
 import 'send_screen.dart';
 import 'settings_screen.dart';
@@ -25,10 +26,18 @@ class _HomeShellState extends State<HomeShell> {
   String? _shownNoticeId;
   bool _draggingFiles = false;
 
-  static const _destinations = [
+  static const _tvDestinations = [
     (icon: Icons.download_rounded, label: '接收'),
     (icon: Icons.send_rounded, label: '发送'),
     (icon: Icons.language_rounded, label: '网页互传'),
+    (icon: Icons.settings_rounded, label: '设置'),
+  ];
+
+  static const _fullDestinations = [
+    (icon: Icons.download_rounded, label: '接收'),
+    (icon: Icons.send_rounded, label: '发送'),
+    (icon: Icons.language_rounded, label: '网页互传'),
+    (icon: Icons.tv_rounded, label: '盒子助手'),
     (icon: Icons.settings_rounded, label: '设置'),
   ];
 
@@ -98,8 +107,22 @@ class _HomeShellState extends State<HomeShell> {
     }
   }
 
-  Widget _buildBodyPage() {
-    switch (widget.controller.currentTabIndex) {
+  Widget _buildBodyPage({required bool isTv}) {
+    final idx = widget.controller.currentTabIndex;
+    if (isTv) {
+      switch (idx) {
+        case 0:
+          return ReceiveScreen(controller: widget.controller);
+        case 1:
+          return SendScreen(controller: widget.controller);
+        case 2:
+          return WebShareScreen(controller: widget.controller);
+        case 3:
+        default:
+          return SettingsScreen(controller: widget.controller);
+      }
+    }
+    switch (idx) {
       case 0:
         return ReceiveScreen(controller: widget.controller);
       case 1:
@@ -107,6 +130,8 @@ class _HomeShellState extends State<HomeShell> {
       case 2:
         return WebShareScreen(controller: widget.controller);
       case 3:
+        return BoxAssistantScreen(controller: widget.controller);
+      case 4:
       default:
         return SettingsScreen(controller: widget.controller);
     }
@@ -196,7 +221,8 @@ class _HomeShellState extends State<HomeShell> {
     final width = MediaQuery.sizeOf(context).width;
     final isTv = widget.controller.settings.isTvMode;
     final isWide = width >= 720;
-    final tabIdx = widget.controller.currentTabIndex;
+    final destinations = isTv ? _tvDestinations : _fullDestinations;
+    final tabIdx = widget.controller.currentTabIndex.clamp(0, destinations.length - 1);
     final cs = Theme.of(context).colorScheme;
 
     if (isTv) {
@@ -234,7 +260,7 @@ class _HomeShellState extends State<HomeShell> {
                       ],
                     ),
                     const SizedBox(height: 24),
-                    for (int i = 0; i < _destinations.length; i++)
+                    for (int i = 0; i < destinations.length; i++)
                       Padding(
                         padding: const EdgeInsets.only(bottom: 10),
                         child: TvFocusableCard(
@@ -248,13 +274,13 @@ class _HomeShellState extends State<HomeShell> {
                           child: Row(
                             children: [
                               Icon(
-                                _destinations[i].icon,
+                                destinations[i].icon,
                                 color: tabIdx == i ? cs.primary : null,
                                 size: 22,
                               ),
                               const SizedBox(width: 12),
                               Text(
-                                _destinations[i].label,
+                                destinations[i].label,
                                 style: TextStyle(
                                   fontSize: 16,
                                   fontWeight: tabIdx == i
@@ -282,7 +308,7 @@ class _HomeShellState extends State<HomeShell> {
                   ],
                 ),
               ),
-              Expanded(child: _buildBodyPage()),
+              Expanded(child: _buildBodyPage(isTv: true)),
             ],
           ),
         ),
@@ -319,7 +345,7 @@ class _HomeShellState extends State<HomeShell> {
                       ],
                     ),
                   ),
-                  destinations: _destinations
+                  destinations: destinations
                       .map(
                         (d) => NavigationRailDestination(
                           icon: Icon(d.icon),
@@ -329,7 +355,7 @@ class _HomeShellState extends State<HomeShell> {
                       .toList(),
                 ),
                 const VerticalDivider(width: 1),
-                Expanded(child: _buildBodyPage()),
+                Expanded(child: _buildBodyPage(isTv: false)),
               ],
             ),
           ),
@@ -350,11 +376,11 @@ class _HomeShellState extends State<HomeShell> {
           ],
         ),
       ),
-      body: _buildBodyPage(),
+      body: _buildBodyPage(isTv: false),
       bottomNavigationBar: NavigationBar(
         selectedIndex: tabIdx,
         onDestinationSelected: widget.controller.setTab,
-        destinations: _destinations
+        destinations: destinations
             .map(
               (d) => NavigationDestination(
                 icon: Icon(d.icon),

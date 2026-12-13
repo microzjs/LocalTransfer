@@ -6,6 +6,8 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:local_transfer/models/device_info.dart';
 import 'package:local_transfer/models/transfer_models.dart';
+import 'package:local_transfer/services/adb/adb_crypto.dart';
+import 'package:local_transfer/services/adb/apk_inspector.dart';
 import 'package:local_transfer/services/discovery_service.dart';
 import 'package:local_transfer/services/network_utils.dart';
 import 'package:local_transfer/services/settings_service.dart';
@@ -157,5 +159,40 @@ void main() {
         await tempRoot.delete(recursive: true);
       }
     }
+  });
+
+  test('ADB RSA-2048 keygen, public key encoding, and token signing', () {
+    final kp = AdbKeyPair.generateNew();
+    final pubBytes = kp.encodeAdbPublicKey();
+    expect(pubBytes.last, 0);
+    final pubStr = utf8.decode(pubBytes.sublist(0, pubBytes.length - 1));
+    expect(pubStr.contains(' localtransfer@android'), true);
+    final rawStruct = base64Decode(pubStr.split(' ').first);
+    expect(rawStruct.length, 524);
+
+    final token = Uint8List.fromList(List<int>.generate(20, (i) => i + 1));
+    final sig = kp.signToken(token);
+    expect(sig.length, 256);
+
+    // Mathematically verify RSA signature: sig^e mod n ends with SHA-1 DigestInfo + token
+    BigInt sigInt = BigInt.zero;
+    for (final b in sig) {
+      sigInt = (sigInt << 8) | BigInt.from(b);
+    }
+    final recovered = sigInt.modPow(kp.publicExponent, kp.modulus);
+    final recHex = recovered.toRadixString(16).padLeft(512, '0');
+    // PKCS#1 v1.5 type 1 header + SHA-1 DigestInfo + 20-byte token
+    expect(recHex.startsWith('0001ffff'), true);
+    expect(recHex.contains('003021300906052b0e03021a05000414'), true);
+    expect(recHex.endsWith('0102030405060708090a0b0c0d0e0f1011121314'), true);
+  });
+
+  test('APK inspector checks ADBKeyboard.apk cleanly', () async {
+    final res = await ApkInspector.inspect(
+      'assets/ADBKeyboard.apk',
+      ['armeabi-v7a', 'armeabi'],
+    );
+    expect(res.compatible, true);
+    expect(res.isSplitArchive, false);
   });
 }

@@ -8,6 +8,7 @@ import 'package:uuid/uuid.dart';
 
 import '../models/device_info.dart';
 import '../models/transfer_models.dart';
+import 'adb/box_assistant_controller.dart';
 import 'discovery_service.dart';
 import 'network_utils.dart';
 import 'platform_bridge.dart';
@@ -17,6 +18,7 @@ import 'transfer_server.dart';
 
 class AppController extends ChangeNotifier {
   final SettingsService settings = SettingsService();
+  final BoxAssistantController boxAssistant = BoxAssistantController();
   late final DiscoveryService discovery;
   late final TransferServer server;
   late final TransferClient client;
@@ -64,6 +66,7 @@ class AppController extends ChangeNotifier {
 
   Future<void> init({List<String> initialCliPaths = const []}) async {
     await settings.init();
+    await boxAssistant.init();
     await refreshLocalInterfaces();
 
     discovery = DiscoveryService(
@@ -462,6 +465,7 @@ class AppController extends ChangeNotifier {
   void dispose() {
     discovery.stop();
     server.stop();
+    boxAssistant.dispose();
     super.dispose();
   }
 }
