@@ -288,8 +288,9 @@ class BluetoothTransferManager(
                 val address = call.argument<String>("address") ?: ""
                 val senderName = call.argument<String>("senderName") ?: "Android"
                 val text = call.argument<String>("text") ?: ""
+                val openWithApp = call.argument<Boolean>("openWithApp") ?: false
                 ioExecutor.execute {
-                    val resp = sendTextSync(address, senderName, text)
+                    val resp = sendTextSync(address, senderName, text, openWithApp)
                     mainHandler.post { result.success(resp) }
                 }
             }
@@ -396,11 +397,16 @@ class BluetoothTransferManager(
 
             if (type == "text") {
                 val text = header.optString("text", "")
+                val openWithApp = header.optBoolean("openWithApp", false)
                 writeFrame(output, JSONObject().put("ok", true).toString())
                 mainHandler.post {
                     channel.invokeMethod(
                         "onBtTextReceived",
-                        mapOf("senderName" to senderName, "text" to text)
+                        mapOf(
+                            "senderName" to senderName,
+                            "text" to text,
+                            "openWithApp" to openWithApp
+                        )
                     )
                 }
             } else if (type == "file") {
@@ -495,7 +501,12 @@ class BluetoothTransferManager(
         }
     }
 
-    private fun sendTextSync(address: String, senderName: String, text: String): Map<String, Any> {
+    private fun sendTextSync(
+        address: String,
+        senderName: String,
+        text: String,
+        openWithApp: Boolean
+    ): Map<String, Any> {
         var socket: BluetoothSocket? = null
         return try {
             socket = connectClientSocket(address)
@@ -506,6 +517,7 @@ class BluetoothTransferManager(
                 .put("type", "text")
                 .put("senderName", senderName)
                 .put("text", text)
+                .put("openWithApp", openWithApp)
                 .toString()
             writeFrame(output, header)
 

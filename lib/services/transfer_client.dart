@@ -90,8 +90,9 @@ class TransferClient {
   /// Send plain text or URL to a peer
   Future<({bool ok, String message})> sendText(
     DeviceInfo target,
-    String text,
-  ) async {
+    String text, {
+    bool openWithApp = false,
+  }) async {
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 8);
     try {
       final req = await client.postUrl(
@@ -102,6 +103,7 @@ class TransferClient {
         'senderId': settings.deviceId,
         'senderName': settings.alias,
         'text': text,
+        'openWithApp': openWithApp,
       }));
       final res = await req.close().timeout(const Duration(seconds: 60));
       final body = await res.transform(utf8.decoder).join();

@@ -501,6 +501,7 @@ class TransferServer {
     final senderName = (map['senderName'] as String?) ?? '未知设备';
     final senderIp = req.connectionInfo?.remoteAddress.address ?? '';
     final text = (map['text'] as String?) ?? '';
+    final openWithApp = (map['openWithApp'] as bool?) ?? false;
 
     if (text.trim().isEmpty) {
       await _sendJson(req, {'error': 'Empty text'}, status: HttpStatus.badRequest);
@@ -538,6 +539,7 @@ class TransferServer {
       isText: true,
       textContent: text,
       autoCopied: settings.autoCopyText,
+      openWithApp: openWithApp,
     ));
 
     await _sendJson(req, {'accepted': true});

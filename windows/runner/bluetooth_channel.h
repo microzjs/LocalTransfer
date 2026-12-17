@@ -39,7 +39,8 @@ class BluetoothChannel {
 
   flutter::EncodableMap SendTextSync(const std::string& address,
                                      const std::string& sender_name,
-                                     const std::string& text);
+                                     const std::string& text,
+                                     bool open_with_app);
   flutter::EncodableMap SendFileSync(const std::string& address,
                                      const std::string& sender_name,
                                      const std::string& file_path,

@@ -183,12 +183,28 @@ class IncomingTransferPrompt {
   int get totalBytes => files.fold(0, (sum, f) => sum + f.size);
 }
 
+class LinkHelperApp {
+  final String label;
+  final String packageName;
+  final String activityName;
+  final String uri;
+
+  const LinkHelperApp({
+    required this.label,
+    required this.packageName,
+    required this.activityName,
+    required this.uri,
+  });
+}
+
 class ReceivedNotice {
   final String id;
   final String senderName;
   final bool isText;
   final String? textContent;
   final bool autoCopied;
+  final bool openWithApp;
+  final List<LinkHelperApp> linkHelperApps;
   final List<String> savedPaths;
   final String? saveDir;
 
@@ -198,6 +214,8 @@ class ReceivedNotice {
     required this.isText,
     this.textContent,
     this.autoCopied = false,
+    this.openWithApp = false,
+    this.linkHelperApps = const [],
     this.savedPaths = const [],
     this.saveDir,
   });

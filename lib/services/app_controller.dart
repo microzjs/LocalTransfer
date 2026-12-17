@@ -320,11 +320,27 @@ class AppController extends ChangeNotifier {
 
   Future<void> _handleReceiveCompleted(ReceivedNotice notice) async {
     bool actuallyCopied = false;
-    if (notice.isText && notice.textContent != null && settings.autoCopyText) {
-      try {
-        await Clipboard.setData(ClipboardData(text: notice.textContent!));
-        actuallyCopied = true;
-      } catch (_) {}
+    List<LinkHelperApp> matchedApps = const [];
+
+    if (notice.isText && notice.textContent != null) {
+      if (settings.autoCopyText) {
+        try {
+          await Clipboard.setData(ClipboardData(text: notice.textContent!));
+          actuallyCopied = true;
+        } catch (_) {}
+      }
+
+      if (notice.openWithApp && Platform.isAndroid) {
+        final urls = NetworkUtils.extractUrls(notice.textContent!);
+        final candidateUrl = urls.isNotEmpty
+            ? urls.first
+            : (NetworkUtils.isLikelyUrl(notice.textContent!)
+                ? notice.textContent!.trim()
+                : '');
+        if (candidateUrl.isNotEmpty) {
+          matchedApps = await PlatformBridge.queryLinkHelperApps(candidateUrl);
+        }
+      }
     }
 
     currentNotice = ReceivedNotice(
@@ -333,6 +349,8 @@ class AppController extends ChangeNotifier {
       isText: notice.isText,
       textContent: notice.textContent,
       autoCopied: actuallyCopied,
+      openWithApp: notice.openWithApp,
+      linkHelperApps: matchedApps,
       savedPaths: notice.savedPaths,
       saveDir: notice.saveDir,
     );
@@ -381,9 +399,10 @@ class AppController extends ChangeNotifier {
 
   Future<({bool ok, String message})> sendTextTo(
     DeviceInfo target,
-    String text,
-  ) async {
-    return client.sendText(target, text);
+    String text, {
+    bool openWithApp = false,
+  }) async {
+    return client.sendText(target, text, openWithApp: openWithApp);
   }
 
   // Web Share management
@@ -497,13 +516,14 @@ class AppController extends ChangeNotifier {
 
   Future<void> _initBluetooth() async {
     bluetooth.setCallbacks(
-      onTextReceived: (senderName, text) {
+      onTextReceived: (senderName, text, openWithApp) {
         _handleReceiveCompleted(ReceivedNotice(
           id: const Uuid().v4(),
           senderName: '$senderName (蓝牙)',
           isText: true,
           textContent: text,
           autoCopied: settings.autoCopyText,
+          openWithApp: openWithApp,
         ));
       },
       onFileReceived: (senderName, savedPath, fileName) {
@@ -618,12 +638,14 @@ class AppController extends ChangeNotifier {
 
   Future<({bool ok, String message})> sendTextViaBluetooth(
     PairedBtDevice device,
-    String text,
-  ) async {
+    String text, {
+    bool openWithApp = false,
+  }) async {
     return bluetooth.sendText(
       address: device.address,
       senderName: settings.alias,
       text: text,
+      openWithApp: openWithApp,
     );
   }
 

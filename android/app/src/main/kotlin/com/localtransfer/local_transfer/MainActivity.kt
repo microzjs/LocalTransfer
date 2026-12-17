@@ -130,6 +130,16 @@ class MainActivity : FlutterActivity() {
                     initialSharePayload = null
                     result.success(payload)
                 }
+                "queryLinkHelperApps" -> {
+                    val url = call.argument<String>("url") ?: ""
+                    result.success(queryLinkHelperApps(url))
+                }
+                "launchLinkHelperApp" -> {
+                    val pkg = call.argument<String>("packageName") ?: ""
+                    val cls = call.argument<String>("activityName") ?: ""
+                    val uri = call.argument<String>("uri") ?: ""
+                    result.success(launchLinkHelperApp(pkg, cls, uri))
+                }
                 else -> result.notImplemented()
             }
         }
@@ -201,6 +211,85 @@ class MainActivity : FlutterActivity() {
             }
             startActivity(intent)
         } catch (_: Exception) {}
+    }
+
+    private fun queryLinkHelperApps(rawUrl: String): List<Map<String, String>> {
+        if (rawUrl.isBlank()) return emptyList()
+        val encoded = Uri.encode(rawUrl.trim())
+        val candidateUris = listOf(
+            "clash://install-config?url=$encoded",
+            "clashmeta://install-config?url=$encoded",
+            "flclash://install-config?url=$encoded",
+            "sing-box://import-remote-profile?url=$encoded"
+        )
+
+        val seenPackages = LinkedHashMap<String, Map<String, String>>()
+        for (uriStr in candidateUris) {
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(uriStr)).apply {
+                addCategory(Intent.CATEGORY_BROWSABLE)
+            }
+            val matches = try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    packageManager.queryIntentActivities(
+                        intent,
+                        PackageManager.ResolveInfoFlags.of(PackageManager.MATCH_DEFAULT_ONLY.toLong())
+                    )
+                } else {
+                    @Suppress("DEPRECATION")
+                    packageManager.queryIntentActivities(intent, PackageManager.MATCH_DEFAULT_ONLY)
+                }
+            } catch (_: Exception) {
+                emptyList()
+            }
+
+            for (ri in matches) {
+                val ai = ri.activityInfo ?: continue
+                val pkg = ai.packageName ?: continue
+                if (pkg == packageName || seenPackages.containsKey(pkg)) continue
+                val label = try {
+                    packageManager.getApplicationLabel(ai.applicationInfo)?.toString()?.takeIf { it.isNotBlank() }
+                        ?: ri.loadLabel(packageManager)?.toString()?.takeIf { it.isNotBlank() }
+                        ?: pkg
+                } catch (_: Exception) {
+                    pkg
+                }
+                seenPackages[pkg] = mapOf(
+                    "label" to label,
+                    "packageName" to pkg,
+                    "activityName" to ai.name,
+                    "uri" to uriStr
+                )
+            }
+        }
+        return seenPackages.values.toList()
+    }
+
+    private fun launchLinkHelperApp(pkg: String, cls: String, uriStr: String): Boolean {
+        if (pkg.isBlank() || uriStr.isBlank()) return false
+        return try {
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(uriStr)).apply {
+                addCategory(Intent.CATEGORY_BROWSABLE)
+                if (cls.isNotBlank()) {
+                    setClassName(pkg, cls)
+                } else {
+                    setPackage(pkg)
+                }
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            startActivity(intent)
+            true
+        } catch (_: Exception) {
+            try {
+                val fallback = Intent(Intent.ACTION_VIEW, Uri.parse(uriStr)).apply {
+                    setPackage(pkg)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                startActivity(fallback)
+                true
+            } catch (_: Exception) {
+                false
+            }
+        }
     }
 
     @Suppress("DEPRECATION")

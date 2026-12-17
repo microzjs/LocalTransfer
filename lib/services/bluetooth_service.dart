@@ -42,7 +42,7 @@ class BluetoothTransferService {
   bool isListening = false;
 
   void setCallbacks({
-    required void Function(String senderName, String text) onTextReceived,
+    required void Function(String senderName, String text, bool openWithApp) onTextReceived,
     required void Function(String senderName, String savedPath, String fileName)
         onFileReceived,
     required void Function(
@@ -67,6 +67,7 @@ class BluetoothTransferService {
           onTextReceived(
             (map['senderName'] as String?) ?? '蓝牙设备',
             (map['text'] as String?) ?? '',
+            (map['openWithApp'] as bool?) ?? false,
           );
           break;
         case 'onBtFileReceived':
@@ -228,12 +229,14 @@ class BluetoothTransferService {
     required String address,
     required String senderName,
     required String text,
+    bool openWithApp = false,
   }) async {
     try {
       final res = await _channel.invokeMethod<Map<dynamic, dynamic>>('sendText', {
         'address': address,
         'senderName': senderName,
         'text': text,
+        'openWithApp': openWithApp,
       });
       final ok = (res?['ok'] as bool?) ?? false;
       final msg = (res?['message'] as String?) ?? (ok ? '蓝牙发送成功' : '蓝牙发送失败');

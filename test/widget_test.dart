@@ -138,13 +138,14 @@ void main() {
       final actualHash = sha256.convert(await savedFile.readAsBytes()).toString();
       expect(actualHash, expectedHash);
 
-      // 2. Send text/URL
+      // 2. Send text/URL with link helper flag
       const urlText = 'https://example.org/resource/config?id=12345';
-      final textRes = await client.sendText(target, urlText);
+      final textRes = await client.sendText(target, urlText, openWithApp: true);
       expect(textRes.ok, true, reason: textRes.message);
       expect(notices.length, 2);
       expect(notices.last.isText, true);
       expect(notices.last.textContent, urlText);
+      expect(notices.last.openWithApp, true);
 
       // 3. Check embedded Web UI responds 200 OK
       final httpClient = HttpClient();

@@ -449,10 +449,15 @@ void BluetoothChannel::HandleMethodCall(
     auto addr = GetStringArg(args, "address");
     auto sender = GetStringArg(args, "senderName");
     auto text = GetStringArg(args, "text");
+    bool open_with_app = false;
+    auto open_it = args.find(flutter::EncodableValue("openWithApp"));
+    if (open_it != args.end() && std::holds_alternative<bool>(open_it->second)) {
+      open_with_app = std::get<bool>(open_it->second);
+    }
     auto shared_res = std::shared_ptr<flutter::MethodResult<flutter::EncodableValue>>(std::move(result));
 
-    std::thread([this, addr, sender, text, shared_res]() {
-      auto resp = SendTextSync(addr, sender, text);
+    std::thread([this, addr, sender, text, open_with_app, shared_res]() {
+      auto resp = SendTextSync(addr, sender, text, open_with_app);
       PostToUi([shared_res, resp]() {
         shared_res->Success(flutter::EncodableValue(resp));
       });
@@ -656,7 +661,8 @@ void BluetoothChannel::HandleIncomingClient(uintptr_t client_socket) {
 flutter::EncodableMap BluetoothChannel::SendTextSync(
     const std::string& address,
     const std::string& sender_name,
-    const std::string& text) {
+    const std::string& text,
+    bool open_with_app) {
   BTH_ADDR bt_addr = 0;
   if (!ParseBtAddr(address, &bt_addr)) {
     return {{flutter::EncodableValue("ok"), flutter::EncodableValue(false)},
@@ -684,7 +690,8 @@ flutter::EncodableMap BluetoothChannel::SendTextSync(
 
   std::string json = "{\"type\":\"text\",\"senderName\":\"" +
                      JsonEscape(sender_name) + "\",\"text\":\"" +
-                     JsonEscape(text) + "\"}";
+                     JsonEscape(text) + "\",\"openWithApp\":" +
+                     (open_with_app ? "true" : "false") + "}";
   bool ok = WriteFrame(s, json);
   std::string reply;
   if (ok) ok = ReadFrame(s, &reply, 64 * 1024);

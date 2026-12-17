@@ -7,6 +7,7 @@ import 'package:path/path.dart' as p;
 import '../../models/transfer_models.dart';
 import '../../services/network_utils.dart';
 import '../../services/platform_bridge.dart';
+import 'tv_focusable.dart';
 
 class IncomingApprovalDialog extends StatefulWidget {
   final IncomingTransferPrompt prompt;
@@ -154,11 +155,22 @@ class ReceivedNoticeDialog extends StatefulWidget {
 class _ReceivedNoticeDialogState extends State<ReceivedNoticeDialog> {
   bool _copied = false;
   String? _apkMessage;
+  String? _helperMessage;
 
   @override
   void initState() {
     super.initState();
     _copied = widget.notice.autoCopied;
+  }
+
+  Future<void> _launchHelperApp(LinkHelperApp app) async {
+    final ok = await PlatformBridge.launchLinkHelperApp(app);
+    if (!mounted) return;
+    if (ok) {
+      widget.onClose();
+    } else {
+      setState(() => _helperMessage = '未能拉起 ${app.label}，链接已保留可手动粘贴');
+    }
   }
 
   Future<void> _copyText() async {
@@ -189,6 +201,8 @@ class _ReceivedNoticeDialogState extends State<ReceivedNoticeDialog> {
     final n = widget.notice;
     final cs = Theme.of(context).colorScheme;
     final isUrl = n.isText && NetworkUtils.isLikelyUrl(n.textContent ?? '');
+    final helperApps = n.linkHelperApps;
+    final hasHelperApps = n.isText && helperApps.isNotEmpty;
     final apks = n.apkPaths;
 
     return AlertDialog(
@@ -226,6 +240,53 @@ class _ReceivedNoticeDialogState extends State<ReceivedNoticeDialog> {
               ),
               const SizedBox(height: 12),
               if (n.isText) ...[
+                if (hasHelperApps) ...[
+                  Text(
+                    '选择本机应用直接导入链接：',
+                    style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                          fontWeight: FontWeight.w700,
+                          color: cs.primary,
+                        ),
+                  ),
+                  const SizedBox(height: 8),
+                  for (int i = 0; i < helperApps.length; i++)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: TvFocusableCard(
+                        autofocus: i == 0,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 12,
+                        ),
+                        onTap: () => _launchHelperApp(helperApps[i]),
+                        child: Row(
+                          children: [
+                            Icon(Icons.open_in_new_rounded, color: cs.primary, size: 20),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Text(
+                                helperApps[i].label,
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 15,
+                                ),
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                            const Text('打开导入', style: TextStyle(fontSize: 12.5)),
+                          ],
+                        ),
+                      ),
+                    ),
+                  if (_helperMessage != null) ...[
+                    Text(
+                      _helperMessage!,
+                      style: TextStyle(color: cs.error, fontSize: 12.5),
+                    ),
+                    const SizedBox(height: 6),
+                  ],
+                  const Divider(height: 16),
+                ],
                 if (_copied)
                   Container(
                     margin: const EdgeInsets.only(bottom: 10),
@@ -319,7 +380,7 @@ class _ReceivedNoticeDialogState extends State<ReceivedNoticeDialog> {
       actions: [
         if (n.isText)
           FilledButton.icon(
-            autofocus: true,
+            autofocus: !hasHelperApps,
             onPressed: _copyText,
             icon: Icon(_copied ? Icons.check : Icons.copy_rounded),
             label: Text(_copied ? '再次复制' : '一键复制'),

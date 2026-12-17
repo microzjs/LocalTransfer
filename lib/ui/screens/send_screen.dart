@@ -27,6 +27,7 @@ class _SendScreenState extends State<SendScreen> {
   String? _selectedBtAddress;
   int _channelMode = 0; // 0: 局域网 Wi-Fi, 1: 蓝牙直传（跨网可用）
   int _composeMode = 0; // 0: 文件/文件夹, 1: 文本/链接
+  bool _linkHelperEnabled = false;
   final TextEditingController _textController = TextEditingController();
   bool _sending = false;
 
@@ -185,7 +186,11 @@ class _SendScreenState extends State<SendScreen> {
             );
             return;
           }
-          final res = await widget.controller.sendTextViaBluetooth(btTarget, text);
+          final res = await widget.controller.sendTextViaBluetooth(
+            btTarget,
+            text,
+            openWithApp: _linkHelperEnabled,
+          );
           if (mounted) {
             if (res.ok) _textController.clear();
             ScaffoldMessenger.of(context).showSnackBar(
@@ -230,7 +235,11 @@ class _SendScreenState extends State<SendScreen> {
           );
           return;
         }
-        final res = await widget.controller.sendTextTo(target, text);
+        final res = await widget.controller.sendTextTo(
+          target,
+          text,
+          openWithApp: _linkHelperEnabled,
+        );
         if (mounted) {
           if (res.ok) _textController.clear();
           ScaffoldMessenger.of(context).showSnackBar(
@@ -906,6 +915,49 @@ class _SendScreenState extends State<SendScreen> {
                       label: Text(isUrl ? '链接地址' : '纯文本'),
                     ),
                 ],
+              ),
+              const SizedBox(height: 6),
+              InkWell(
+                borderRadius: BorderRadius.circular(8),
+                onTap: () =>
+                    setState(() => _linkHelperEnabled = !_linkHelperEnabled),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 4),
+                  child: Row(
+                    children: [
+                      SizedBox(
+                        width: 24,
+                        height: 24,
+                        child: Checkbox(
+                          value: _linkHelperEnabled,
+                          visualDensity: VisualDensity.compact,
+                          onChanged: (v) =>
+                              setState(() => _linkHelperEnabled = v ?? false),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      const Text(
+                        '链接助手',
+                        style: TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          '对方有兼容应用时自动呼出选择并导入，无则按普通链接复制',
+                          style: Theme.of(context)
+                              .textTheme
+                              .bodySmall
+                              ?.copyWith(fontSize: 11.5),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               ),
             ],
             const SizedBox(height: 18),

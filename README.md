@@ -4,7 +4,9 @@
 
 **[下载正式版本](https://github.com/microzjs/LocalTransfer/releases/latest)**
 
-当前正式版：**[1.3.1](https://github.com/microzjs/LocalTransfer/releases/tag/v1.3.1)**。下载 Release 中的 `LocalTransfer-v1.3.1-android.apk` 安装到手机、平板或电视盒子，Windows 端解压 `LocalTransfer-v1.3.1-windows-x64.zip` 运行 `local_transfer.exe` 即可使用；已安装用户可直接覆盖升级，保留设备昵称、信任列表与已保存的盒子记录。
+当前正式版：**[1.3.2](https://github.com/microzjs/LocalTransfer/releases/tag/v1.3.2)**。下载 Release 中的 `LocalTransfer-v1.3.2-android.apk` 安装到手机、平板或电视盒子，Windows 端解压 `LocalTransfer-v1.3.2-windows-x64.zip` 运行 `local_transfer.exe` 即可使用；已安装用户可直接覆盖升级，保留设备昵称、信任列表与已保存的盒子记录。
+
+**1.3.2 常规优化与问题修复**：修复若干已知系统兼容性问题，优化文本与链接传输体验及运行稳定性。
 
 **1.3.1 修复版本号显示、端口占用与蓝牙相互发现**：设置页改为自动读取软件真实版本号；Windows 端新增单实例防重复打开（再次双击直接唤醒托盘窗口）与端口自动顺延回退机制；新增接收端一键「开启蓝牙可被发现（5分钟）」与发送端 App 内「扫描附近蓝牙」「一键配对」及免繁琐配对直连，解决 Android TV 电视盒子与手机/电脑蓝牙互相找不到的问题。
 

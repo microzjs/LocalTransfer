@@ -4,6 +4,8 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 
+import '../models/transfer_models.dart';
+
 class IncomingSharePayload {
   final String? text;
   final List<String> filePaths;
@@ -15,7 +17,7 @@ class IncomingSharePayload {
 }
 
 class PlatformBridge {
-  static const String fallbackAppVersion = '1.3.1';
+  static const String fallbackAppVersion = '1.3.2';
   static const MethodChannel _channel = MethodChannel('com.localtransfer/native');
 
   static Future<String> getAppVersion() async {
@@ -143,6 +145,46 @@ class PlatformBridge {
       try {
         await _channel.invokeMethod('openFile', {'path': path});
       } catch (_) {}
+    }
+  }
+
+  static Future<List<LinkHelperApp>> queryLinkHelperApps(String url) async {
+    if (!Platform.isAndroid || url.trim().isEmpty) return const [];
+    try {
+      final raw = await _channel.invokeMethod<List<dynamic>>(
+        'queryLinkHelperApps',
+        {'url': url.trim()},
+      );
+      if (raw == null) return const [];
+      return raw
+          .whereType<Map>()
+          .map((m) => LinkHelperApp(
+                label: (m['label'] ?? '').toString(),
+                packageName: (m['packageName'] ?? '').toString(),
+                activityName: (m['activityName'] ?? '').toString(),
+                uri: (m['uri'] ?? '').toString(),
+              ))
+          .where((a) => a.packageName.isNotEmpty && a.uri.isNotEmpty)
+          .toList();
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  static Future<bool> launchLinkHelperApp(LinkHelperApp app) async {
+    if (!Platform.isAndroid) return false;
+    try {
+      return await _channel.invokeMethod<bool>(
+            'launchLinkHelperApp',
+            {
+              'packageName': app.packageName,
+              'activityName': app.activityName,
+              'uri': app.uri,
+            },
+          ) ??
+          false;
+    } catch (_) {
+      return false;
     }
   }
 

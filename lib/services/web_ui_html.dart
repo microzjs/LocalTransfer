@@ -113,6 +113,9 @@ String buildOfflineWebUiHtml({
     <div class="row">
       <button class="btn" id="sendTextBtn" onclick="sendText()">发送文字</button>
       <button class="btn btn-secondary" onclick="document.getElementById('textInput').value=''">清空</button>
+      <label style="display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--muted);cursor:pointer;">
+        <input type="checkbox" id="linkHelperChk" /> 链接助手
+      </label>
       <span class="status" id="textStatus"></span>
     </div>
   </div>
@@ -174,10 +177,11 @@ async function sendText() {
   status.className = 'status';
   status.textContent = '正在发送...';
   try {
+    const openWithApp = !!document.getElementById('linkHelperChk').checked;
     const res = await fetch('/api/v1/send-text', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ senderId: 'web-client', senderName: '网页浏览器', text })
+      body: JSON.stringify({ senderId: 'web-client', senderName: '网页浏览器', text, openWithApp })
     });
     if (res.ok) {
       status.className = 'status ok';
