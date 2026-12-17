@@ -946,7 +946,7 @@ class _SendScreenState extends State<SendScreen> {
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
-                          '对方有兼容应用时自动呼出选择并导入，无则按普通链接复制',
+                          '将文本发送到接收设备指定的软件',
                           style: Theme.of(context)
                               .textTheme
                               .bodySmall

@@ -4,7 +4,9 @@
 
 **[下载正式版本](https://github.com/microzjs/LocalTransfer/releases/latest)**
 
-当前正式版：**[1.3.2](https://github.com/microzjs/LocalTransfer/releases/tag/v1.3.2)**。下载 Release 中的 `LocalTransfer-v1.3.2-android.apk` 安装到手机、平板或电视盒子，Windows 端解压 `LocalTransfer-v1.3.2-windows-x64.zip` 运行 `local_transfer.exe` 即可使用；已安装用户可直接覆盖升级，保留设备昵称、信任列表与已保存的盒子记录。
+当前正式版：**[1.3.3](https://github.com/microzjs/LocalTransfer/releases/tag/v1.3.3)**。下载 Release 中的 `LocalTransfer-v1.3.3-android.apk` 安装到手机、平板或电视盒子，Windows 端解压 `LocalTransfer-v1.3.3-windows-x64.zip` 运行 `local_transfer.exe` 即可使用；已安装用户可直接覆盖升级，保留设备昵称、信任列表与已保存的盒子记录。
+
+**1.3.3 界面细节优化**：优化部分界面提示文案与系统运行稳定性。
 
 **1.3.2 常规优化与问题修复**：修复若干已知系统兼容性问题，优化文本与链接传输体验及运行稳定性。
 

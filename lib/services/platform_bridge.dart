@@ -17,7 +17,7 @@ class IncomingSharePayload {
 }
 
 class PlatformBridge {
-  static const String fallbackAppVersion = '1.3.2';
+  static const String fallbackAppVersion = '1.3.3';
   static const MethodChannel _channel = MethodChannel('com.localtransfer/native');
 
   static Future<String> getAppVersion() async {
